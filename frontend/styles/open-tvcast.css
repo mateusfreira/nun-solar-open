@@ -1,0 +1,120 @@
+/* TV + Freira pieces the React build kept beside their components (open build). */
+
+/* freira/avatar/freira-avatar.css */
+/* Freira avatar motion. Subtle on purpose: he should feel alive, not bouncy.
+   Transform origins are in SVG user units (viewBox 0 0 200 220). */
+.freira-avatar { display: inline-block; flex: none; position: relative; }
+.freira-avatar svg { display: block; overflow: visible; }
+.freira-avatar .fa-portrait { display: block; width: 100%; height: auto; border-radius: 50%; }
+
+/* ── idle: breathing, blinking (JS, randomized), the odd glance ── */
+.freira-avatar .fa-body { transform-origin: 100px 220px; animation: fa-breathe 4.8s ease-in-out infinite; transition: transform 0.5s ease; }
+.freira-avatar .fa-head { transform-origin: 100px 130px; transition: transform 0.5s cubic-bezier(.3,.7,.3,1); }
+.freira-avatar .fa-head-anim { transform-origin: 100px 130px; animation: fa-head-idle 9.6s ease-in-out infinite; }
+.freira-avatar .fa-eyes { transform-origin: 100px 88px; transition: transform 0.35s ease; }
+.freira-avatar .fa-pupils { transition: transform 0.35s ease; animation: fa-glance 13s ease-in-out infinite; }
+.freira-avatar .fa-brows path { transition: transform 0.35s ease; }
+.freira-avatar .fa-lids { transform-box: fill-box; transform-origin: center top; transform: scaleY(0); transition: transform 0.07s ease-in; }
+.freira-avatar svg[data-blink="1"] .fa-lids { transform: scaleY(1); }
+.freira-avatar .fa-mouth path { transition: d 0.07s linear; }
+.freira-avatar .fa-ring { opacity: 0; transition: opacity 0.3s, transform 0.08s linear; }
+.freira-avatar .fa-think-ring { opacity: 0; transition: opacity 0.3s; }
+.freira-avatar .fa-led { fill: #475569; transition: fill 0.2s; }
+.freira-avatar .fa-dot { transform-box: fill-box; transform-origin: center; }
+.freira-avatar .fa-spark { opacity: 0.9; transform-box: fill-box; transform-origin: center; animation: fa-twinkle 3.6s ease-in-out infinite; }
+.freira-avatar .fa-spark-2 { animation-delay: 0.5s; }
+.freira-avatar .fa-spark-3 { animation-delay: 1s; }
+.freira-avatar .fa-icons { transition: opacity 0.3s; }
+
+@keyframes fa-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.006, 1.014); } }
+@keyframes fa-head-idle {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  25% { transform: translateY(-1px) rotate(0.6deg); }
+  50% { transform: translateY(-0.4px) rotate(0deg); }
+  75% { transform: translateY(-1px) rotate(-0.5deg); }
+}
+@keyframes fa-glance {
+  0%, 30%, 38%, 66%, 74%, 100% { transform: translate(0, 0); }
+  32%, 36% { transform: translate(-1.3px, 0.2px); }
+  68%, 72% { transform: translate(1.2px, -0.3px); }
+}
+@keyframes fa-twinkle { 0%, 100% { opacity: 0.9; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
+
+/* ── listening: leans in, attentive eyes, ring follows the mic ── */
+.freira-avatar.is-listening .fa-head { transform: translate(0, 2.5px) rotate(-2.2deg) scale(1.025); }
+.freira-avatar.is-listening .fa-body { transform: translateY(1px); animation-duration: 3.6s; }
+.freira-avatar.is-listening .fa-eyes { transform: scale(1, 1.08); }
+.freira-avatar.is-listening .fa-pupils { animation: none; transform: translate(0.3px, 0.2px); }
+.freira-avatar.is-listening .fa-brows path { transform: translateY(-1.4px); }
+.freira-avatar.is-listening .fa-ring { opacity: calc(0.45 + var(--fa-level, 0) * 0.55); }
+.freira-avatar.is-listening .fa-led { fill: #22c55e; }
+
+/* ── thinking: eyes up/side, a raised brow, chat dots + processing ring ── */
+.freira-avatar.is-thinking .fa-head { transform: translate(1px, -0.5px) rotate(2.4deg); }
+.freira-avatar.is-thinking .fa-pupils { animation: fa-ponder 3.4s ease-in-out infinite; }
+.freira-avatar.is-thinking .fa-brow-l { transform: translateY(-2.6px) rotate(-3deg); transform-box: fill-box; transform-origin: center; }
+.freira-avatar.is-thinking .fa-brow-r { transform: translateY(-0.6px); }
+.freira-avatar.is-thinking .fa-eyes { transform: scale(1, 1.06); }
+.freira-avatar.is-thinking .fa-think-ring { opacity: 0.75; animation: fa-spin 4s linear infinite; }
+.freira-avatar.is-thinking .fa-dot { animation: fa-dot 1.2s ease-in-out infinite; }
+.freira-avatar.is-thinking .fa-dot-2 { animation-delay: 0.18s; }
+.freira-avatar.is-thinking .fa-dot-3 { animation-delay: 0.36s; }
+.freira-avatar.is-thinking .fa-icon-chat { opacity: 1; }
+.freira-avatar.is-thinking .fa-bot-antenna { animation: fa-blinkled 1s steps(2) infinite; }
+.freira-avatar.is-thinking .fa-led { animation: fa-blinkled 1s steps(2) infinite; fill: #fbbf24; }
+@keyframes fa-ponder {
+  0%, 100% { transform: translate(2px, -0.9px); }
+  45%, 55% { transform: translate(-1.6px, -1px); }
+}
+@keyframes fa-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes fa-dot { 0%, 60%, 100% { transform: translateY(0) scale(1); opacity: 0.55; } 30% { transform: translateY(-1.6px) scale(1.25); opacity: 1; } }
+@keyframes fa-blinkled { 50% { opacity: 0.25; } }
+
+/* ── speaking: mouth from the level, lively head, brows ride the voice ── */
+.freira-avatar.is-speaking .fa-head-anim { animation: fa-talk 2.6s ease-in-out infinite; }
+.freira-avatar.is-speaking .fa-brows path { transform: translateY(calc(var(--fa-level, 0) * -2px)); transition-duration: 0.12s; }
+.freira-avatar.is-speaking .fa-led { fill: #fbbf24; }
+.freira-avatar.is-speaking .fa-spark { animation-duration: 1.8s; }
+@keyframes fa-talk {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  22% { transform: rotate(1.3deg) translateY(-0.8px); }
+  48% { transform: rotate(-0.4deg) translateY(0.3px); }
+  74% { transform: rotate(-1.1deg) translateY(-0.5px); }
+}
+
+/* ── paused ── */
+.freira-avatar.is-paused svg, .freira-avatar.is-paused .fa-portrait { filter: saturate(0.35) brightness(0.85); }
+.freira-avatar.is-paused .fa-sparkles { opacity: 0.3; }
+
+/* static portrait (optional, small sizes): state shown as a ring */
+.freira-avatar:has(.fa-portrait).is-listening { box-shadow: 0 0 0 2px #22c55e; border-radius: 50%; }
+.freira-avatar:has(.fa-portrait).is-thinking { box-shadow: 0 0 0 2px #fbbf24; border-radius: 50%; animation: fa-pulse 1.2s ease-in-out infinite; }
+@keyframes fa-pulse { 50% { box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.4); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .freira-avatar, .freira-avatar * { animation: none !important; transition: none !important; }
+}
+
+/* freira/voice/voice.css */
+/* Voice mode inside the floating Freira window. */
+.fv {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 14px 14px 8px; overflow-y: auto;
+  background: radial-gradient(circle at 50% 30%, #1e3a5f 0%, #0b1220 75%); color: #f1f5f9;
+}
+.fv-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: 100%; text-align: center; }
+.fv-status { font-size: 16px; font-weight: 600; letter-spacing: 0.2px; }
+.fv-listening .fv-status, .fv-hearing .fv-status { color: #4ade80; }
+.fv-thinking .fv-status, .fv-transcribing .fv-status { color: #93c5fd; }
+.fv-speaking .fv-status { color: #fbbf24; }
+.fv-loading { font-size: 12px; color: #94a3b8; }
+.fv-heard { font-size: 14px; color: #cbd5e1; font-style: italic; }
+.fv-caption { font-size: 15px; line-height: 1.45; color: #f8fafc; min-height: 2.9em; }
+.fv-confirm { border: 1px solid #f59e0b; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; background: rgba(245, 158, 11, 0.08); }
+.fv-confirm-row { display: flex; gap: 10px; justify-content: center; }
+.fv-error { color: #fca5a5; font-size: 13px; }
+.fv-controls { flex: none; display: flex; gap: 10px; }
+.fv-btn { padding: 9px 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.08); color: #f1f5f9; font-size: 14px; cursor: pointer; }
+.fv-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.fv-btn-end { background: #b91c1c; border-color: #b91c1c; }
+.fv-foot { flex: none; font-size: 10px; color: #64748b; }

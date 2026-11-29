@@ -28,7 +28,7 @@ const params = new URLSearchParams(location.search);
 const kiosk = params.get('kiosk') === '1';
 if (kiosk) document.documentElement.classList.add('kiosk');
 // A page sent to a TV carries its language in the address.
-if (kiosk && params.get('lang')) store.set('nunsolar-locale', params.get('lang') === 'pt' ? 'pt-BR' : 'en');
+if (kiosk && params.get('lang')) store.set('nunsolar-locale', ['pt', 'pt-BR'].includes(params.get('lang')) ? 'pt-BR' : 'en');
 
 const storedEntries = {};
 for (let i = 0; i < (globalThis.localStorage?.length ?? 0); i++) {
