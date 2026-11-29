@@ -1,0 +1,21 @@
+/* Central pages (open build): styles the React app pulled from files that are not
+   copied wholesale (sisteminha.css → the water-quality chart), plus the Elm SVG charts. */
+
+/* Interactive water chart — metric chips (from sisteminha.css) */
+.wq-chart { width: 100%; margin-top: 8px; }
+.wq-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.wq-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--bg-card); color: var(--text-secondary);
+  font-size: 11px; font-weight: 600; cursor: pointer; transition: border-color 0.12s, color 0.12s;
+}
+.wq-chip:hover { color: var(--text-primary); }
+.wq-chip.active { background: rgba(148, 163, 184, 0.1); }
+.wq-chip-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; opacity: 0.35; }
+.wq-chip.active .wq-chip-dot { opacity: 1; }
+.wq-svg { display: block; overflow: visible; }
+.wq-svg polyline { vector-effect: non-scaling-stroke; }
+.sis-dash-water-chart-empty {
+  font-size: 12px; color: var(--text-secondary); padding: 20px; text-align: center;
+  background: var(--bg-primary); border-radius: 6px; border: 1px dashed var(--border);
+}
