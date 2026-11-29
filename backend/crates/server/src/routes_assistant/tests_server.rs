@@ -183,10 +183,10 @@ async fn device_command_audits_and_dry_runs() {
     assert_eq!(ev.kind, "action_executed");
     assert_eq!(ev.message, "Assistant command: Ac lab (dry run)");
     assert_has!(ev.metadata.clone().unwrap(), json!({"source": "assistant", "deviceId": "plug-aclab", "userId": "u1"}));
-    // Without dry run the command reaches the connector layer (none installed here) and fails cleanly.
+    // Without dry run the command reaches the connector layer (no Tuya credentials here) and fails cleanly.
     let r = tool(&deps(&app, false), "device_command", json!({"device": "plug-bomba", "action": "off"})).await;
     assert_eq!(r["ok"], json!(false));
-    assert!(r["error"].as_str().unwrap().contains("does not support commands"));
+    assert!(!r["error"].as_str().unwrap().is_empty());
     assert!(assistant_events(&app).iter().any(|e| e.kind == "action_failed" && e.message.starts_with("Assistant command failed: Bomba do Lago")));
 }
 

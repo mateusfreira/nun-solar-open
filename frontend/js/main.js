@@ -36,7 +36,8 @@ for (let i = 0; i < (globalThis.localStorage?.length ?? 0); i++) {
   if (k && k.startsWith('nunsolar-')) storedEntries[k] = localStorage.getItem(k);
 }
 
-const app = window.Elm.Main.init({
+const program = window.NUNSOLAR_PAGE === 'tv' ? window.Elm.TvMain : window.Elm.Main;
+const app = program.init({
   node: document.getElementById('root'),
   flags: {
     page: window.NUNSOLAR_PAGE || 'app',

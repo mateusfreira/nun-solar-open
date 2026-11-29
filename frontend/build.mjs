@@ -12,6 +12,17 @@ mkdirSync(join(out, 'assets'), { recursive: true });
 
 const elm = existsSync('node_modules/.bin/elm') ? 'node_modules/.bin/elm' : 'elm';
 execFileSync(elm, ['make', 'src/Main.elm', ...(dev ? [] : ['--optimize']), '--output', join(out, 'assets/elm.js')], { stdio: 'inherit' });
+// The TV page has its own small program: a TV stick never downloads the dashboard.
+execFileSync(elm, ['make', 'src/TvMain.elm', ...(dev ? [] : ['--optimize']), '--output', join(out, 'assets/tv-elm.js')], { stdio: 'inherit' });
+
+// minify elm: the optimized Elm output is safe to minify (smaller pages, e.g. on a TV stick).
+if (!dev) {
+  for (const f of ['elm.js', 'tv-elm.js']) {
+    const file = join(out, 'assets', f);
+    const { code } = await esbuild.transform(readFileSync(file, 'utf8'), { minify: true, target: 'chrome90' });
+    writeFileSync(file, code);
+  }
+}
 
 await esbuild.build({
   entryPoints: ['js/main.js'],
@@ -45,7 +56,7 @@ const page = (title, kind) => `<!DOCTYPE html>
   <body>
     <div id="root"></div>
     <script>window.NUNSOLAR_PAGE = ${JSON.stringify(kind)};</script>
-    <script src="/assets/elm.js?v=${build}"></script>
+    <script src="/assets/${kind === 'tv' ? 'tv-elm' : 'elm'}.js?v=${build}"></script>
     <script src="/assets/main.js?v=${build}"></script>
   </body>
 </html>
