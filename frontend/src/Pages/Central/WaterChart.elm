@@ -34,12 +34,12 @@ metrics =
 
 chartW : Float
 chartW =
-    800
+    1000
 
 
 chartH : Float
 chartH =
-    260
+    100
 
 
 view :
@@ -77,16 +77,16 @@ view cfg =
                 List.maximum allTs |> Maybe.withDefault 1
 
             padL =
-                48
+                0
 
             padR =
-                48
+                0
 
             padT =
-                10
+                4
 
             padB =
-                26
+                4
 
             plotW =
                 chartW - padL - padR
@@ -126,6 +126,7 @@ view cfg =
                     , SA.fill "none"
                     , SA.stroke m.color
                     , SA.strokeWidth "2.25"
+                    , attribute "vector-effect" "non-scaling-stroke"
                     , attribute "data-metric" m.key
                     ]
                     []
@@ -141,8 +142,8 @@ view cfg =
                                 p =
                                     Time.millisToPosix t
                             in
-                            Svg.text_ [ SA.x (jsNum (xOf t)), SA.y (jsNum (chartH - 8)), SA.textAnchor "middle", SA.fontSize "10", SA.fill "#64748b" ]
-                                [ Svg.text (monthNum (Time.toMonth cfg.zone p) ++ "/" ++ pad2 (Time.toDay cfg.zone p)) ]
+                            div [ style "position" "absolute", style "left" (jsNum (xOf t / chartW * 100) ++ "%"), style "top" "4px", style "transform" ("translateX(-" ++ String.fromInt (i * 25) ++ "%)"), style "white-space" "nowrap" ]
+                                [ text (monthNum (Time.toMonth cfg.zone p) ++ "/" ++ pad2 (Time.toDay cfg.zone p)) ]
                         )
 
             grid =
@@ -153,7 +154,7 @@ view cfg =
                                 y =
                                     padT + plotH * toFloat i / 4
                             in
-                            line [ SA.x1 (jsNum padL), SA.x2 (jsNum (chartW - padR)), SA.y1 (jsNum y), SA.y2 (jsNum y), SA.stroke "rgba(148,163,184,0.15)" ] []
+                            line [ SA.x1 (jsNum padL), SA.x2 (jsNum (chartW - padR)), SA.y1 (jsNum y), SA.y2 (jsNum y), SA.stroke "rgba(148,163,184,0.15)", attribute "vector-effect" "non-scaling-stroke" ] []
                         )
         in
         div [ class "wq-chart", testid ("sis-dash-water-chart-" ++ cfg.moduleId), attribute "data-selected" (visible |> List.map .key |> String.join ",") ]
@@ -196,11 +197,11 @@ view cfg =
                                 [ span [ class "wq-chip-dot", style "background" m.color ] [], text m.label ]
                         )
                 )
-            , svg [ SA.viewBox ("0 0 " ++ jsNum chartW ++ " " ++ jsNum chartH), SA.width "100%", SA.height (jsNum chartH), SA.preserveAspectRatio "none", SA.class "wq-svg" ]
+            , svg [ SA.viewBox ("0 0 " ++ jsNum chartW ++ " " ++ jsNum chartH), SA.width "100%", SA.height "232", SA.preserveAspectRatio "none", SA.class "wq-svg" ]
                 [ g [] grid
-                , g [] ticks
                 , g [] (List.map lineFor visible)
                 ]
+            , div [ style "position" "relative", style "height" "22px", style "font-size" "10px", style "color" "#64748b" ] ticks
             ]
 
 
