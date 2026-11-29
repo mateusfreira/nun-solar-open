@@ -1128,6 +1128,7 @@ type alias Model =
     , openId : Maybe String
     , live : Bool
     , snapTs : Int
+    , telegramOpen : Bool
     }
 
 
@@ -1142,6 +1143,7 @@ init =
     , openId = Nothing
     , live = False
     , snapTs = 0
+    , telegramOpen = False
     }
 
 
@@ -1152,7 +1154,7 @@ open id m =
 
 close : Model -> Model
 close m =
-    { m | openId = Nothing, live = False }
+    { m | openId = Nothing, live = False, telegramOpen = False }
 
 
 openId : Model -> Maybe String
@@ -1167,6 +1169,8 @@ type Msg
     | ClearOk String Int
     | Close
     | ToggleLive
+    | OpenTelegram
+    | CloseTelegram
     | RefreshSnap
     | SnapTick Time.Posix
     | GotNow Int
@@ -1276,6 +1280,12 @@ update shared msg m =
         ToggleLive ->
             ( { m | live = not m.live }, Cmd.none, [] )
 
+        OpenTelegram ->
+            ( { m | telegramOpen = True }, Cmd.none, [] )
+
+        CloseTelegram ->
+            ( { m | telegramOpen = False }, Cmd.none, [] )
+
         RefreshSnap ->
             ( m, Task.perform (Time.posixToMillis >> GotNow) Time.now, [] )
 
@@ -1340,7 +1350,7 @@ subscriptions m =
                 Sub.none
         , case m.openId of
             Just _ ->
-                Browser.Events.onKeyDown (D.field "key" D.string |> D.map (\k -> if k == "Escape" then Close else NoOp))
+                Browser.Events.onKeyDown (D.field "key" D.string |> D.map (\k -> if k == "Escape" then (if m.telegramOpen then CloseTelegram else Close) else NoOp))
 
             Nothing ->
                 Sub.none
@@ -1644,8 +1654,14 @@ actionBar toMsg shared m d r =
 
                               else
                                 Nothing
+                            , Just (button [ class "dab-btn", testid ("device-telegram-" ++ d.id), onClick (toMsg OpenTelegram) ] [ text "✈ Enviar foto no Telegram" ])
                             ]
                         )
+                    , if m.telegramOpen then
+                        telegramDialog toMsg d
+
+                      else
+                        text ""
                     ]
                 ]
 
@@ -1790,3 +1806,19 @@ dialog toMsg shared m devices readings =
                             )
                     ]
                 ]
+
+
+{-| "Enviar foto no Telegram" for a camera (React TelegramSendDialog). The send
+panel itself (Settings TelegramSendPanel) is mounted in `telegram-send-slot`.
+-}
+telegramDialog : (Msg -> msg) -> Device -> Html msg
+telegramDialog toMsg d =
+    div [ class "efh-popup-overlay", testid "telegram-send-dialog", stop (toMsg CloseTelegram), style "z-index" "2500" ]
+        [ div [ class "efh-popup", attribute "role" "dialog", attribute "aria-label" "Enviar foto no Telegram", stop (toMsg NoOp), style "max-width" "460px" ]
+            [ div [ class "efh-popup-header" ]
+                [ div [ style "font-size" "15px", style "font-weight" "700" ] [ text ("Enviar foto no Telegram · " ++ d.name) ]
+                , button [ class "efh-popup-close", attribute "aria-label" "Close", onClick (toMsg CloseTelegram) ] [ text "✕" ]
+                ]
+            , div [ testid "telegram-send-slot", attribute "data-camera-id" d.id ] []
+            ]
+        ]
