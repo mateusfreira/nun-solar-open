@@ -15,6 +15,8 @@
 //!   DELETE /api/cast/background
 //!   GET    /tv/background                  the photo, for the TV page — outside /api like /tv, so a TV needs no login
 //!
+//! GET /ws: the TV dashboard's liveness socket (hello, then a ping every 15 s).
+//!
 //! Kept in the settings table, never sent through PUT /api/settings (that route restarts every
 //! collector): `cast_devices` (JSON list), `tv_base_url` (the address the TVs load NunSolar
 //! from) and `cast_scan_subnets` (where TVs were found last).
@@ -817,6 +819,35 @@ async fn h_tv_background(Extension(app): Ext, method: Method, headers: HeaderMap
     tv_background(&TvBackground::new(&data_dir(&app)), &method, &headers, q.v.as_deref())
 }
 
+/// Liveness socket for the TV dashboard (`/ws`, outside /api): `{"type":"hello"}` on connect, a
+/// `{"type":"ping","t":<ms>}` every 15 s, incoming messages ignored, open until the client leaves.
+async fn h_ws(ws: axum::extract::ws::WebSocketUpgrade) -> Response {
+    use axum::extract::ws::Message;
+    use futures_util::{SinkExt, StreamExt};
+    ws.on_upgrade(|socket| async move {
+        let (mut tx, mut rx) = socket.split();
+        if tx.send(Message::Text(json!({"type": "hello"}).to_string().into())).await.is_err() {
+            return;
+        }
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(15));
+        tick.tick().await;
+        loop {
+            tokio::select! {
+                _ = tick.tick() => {
+                    let ping = json!({"type": "ping", "t": nunsolar_core::now_ms()}).to_string();
+                    if tx.send(Message::Text(ping.into())).await.is_err() {
+                        return;
+                    }
+                }
+                msg = rx.next() => match msg {
+                    None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return,
+                    Some(Ok(_)) => {}
+                },
+            }
+        }
+    })
+}
+
 pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new()
         .route("/api/cast", get(h_overview))
@@ -828,6 +859,7 @@ pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/cast/devices/{id}/stop", post(h_stop))
         .route("/api/cast/background", get(h_background_get).put(h_background_put).delete(h_background_delete))
         .route("/tv/background", get(h_tv_background))
+        .route("/ws", get(h_ws))
 }
 
 #[cfg(test)]
