@@ -249,20 +249,9 @@ async fn device_controls(Extension(app): Ext, Path(id): Path<String>) -> R {
     let device = app.store.device(&id)?.ok_or_else(|| err(404, "Device not found"))?;
     match device.kind.as_str() {
         "srne_controller" => {
-            let r = app.store.latest_by_device(&id)?.into_iter().find(|r| r.metric_name == "load_state");
-            Ok(Json(json!({
-                "deviceId": id, "type": device.kind,
-                "load": r.as_ref().map(|r| r.value != 0.0),
-                "updatedAt": r.as_ref().map(|r| r.timestamp),
-                "health": Value::Null, "settings": Value::Null, "settingsAt": Value::Null,
-                "recommended": {
-                    "systemVoltage": 24,
-                    "volts": {"overVoltage": 30.0, "chargeLimit": 29.0, "equalize": 28.4, "boost": 28.4, "float": 27.2,
-                              "boostReturn": 26.4, "overDischargeReturn": 25.8, "underVoltageWarning": 24.4,
-                              "overDischarge": 24.0, "dischargeLimit": 22.8},
-                    "overDischargeDelayS": 30
-                }
-            })))
+            let latest: HashMap<String, (f64, i64)> =
+                app.store.latest_by_device(&id)?.into_iter().map(|r| (r.metric_name, (r.value, r.timestamp))).collect();
+            Ok(Json(nunsolar_srne::controls_json(&id, &latest)))
         }
         "ecoflow_delta" if app.is_demo() => Ok(Json(json!({
             "deviceId": id, "type": device.kind,
@@ -270,7 +259,20 @@ async fn device_controls(Extension(app): Ext, Path(id): Path<String>) -> R {
             "maxChargeSoc": 100, "minDischargeSoc": 5, "carPort": false, "usb": true, "acOutput": true,
             "updatedAt": now_ms()
         }))),
-        "ecoflow_delta" => Err(err(400, "EcoFlow API not configured")),
+        "ecoflow_delta" => {
+            let host = crate::connectors::host(&app.store, &app.live, &app.cfg.server.timezone);
+            match nunsolar_ecoflow::controls_snapshot(host.as_ref(), &device).await {
+                Ok(c) => {
+                    let mut v = serde_json::to_value(c).map_err(anyhow::Error::from)?;
+                    v["deviceId"] = json!(id);
+                    v["type"] = json!(device.kind);
+                    v["updatedAt"] = json!(now_ms());
+                    Ok(Json(v))
+                }
+                Err(e) if e.to_string().contains("not configured") => Err(err(400, "EcoFlow API not configured")),
+                Err(e) => Err(err(502, format!("EcoFlow read failed: {e}"))),
+            }
+        }
         other => Err(err(400, format!("No dashboard controls for device type: {other}"))),
     }
 }
