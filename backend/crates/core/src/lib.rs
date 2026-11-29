@@ -1,6 +1,8 @@
 //! Shared NunSolar types. Field names and JSON shapes match the public HTTP API
 //! (camelCase), so any client written against the API keeps working.
 
+pub mod status;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

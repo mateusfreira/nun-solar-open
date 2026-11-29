@@ -11,3 +11,7 @@ chrono-tz.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 nunsolar-core.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

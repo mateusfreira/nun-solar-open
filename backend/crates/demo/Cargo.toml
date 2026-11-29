@@ -6,4 +6,5 @@ license.workspace = true
 
 [dependencies]
 serde_json.workspace = true
+chrono.workspace = true
 nunsolar-core.workspace = true

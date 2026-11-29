@@ -624,6 +624,7 @@ dependencies = [
 name = "nunsolar-demo"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "nunsolar-core",
  "serde_json",
 ]
@@ -649,9 +650,11 @@ dependencies = [
  "anyhow",
  "chrono",
  "chrono-tz",
+ "futures-util",
  "nunsolar-core",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
