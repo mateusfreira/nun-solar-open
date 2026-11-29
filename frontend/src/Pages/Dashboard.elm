@@ -1517,7 +1517,7 @@ view shared model =
                         [ Panel.dialog model shared.zone now shared.readings d ]
 
                     Nothing ->
-                        []
+                        [ text "" ]
 
             ctx =
                 { width = chartWidth shared model
@@ -1552,6 +1552,6 @@ view shared model =
                             [ Charts.ruleDialog shared.readings d ]
 
                         Nothing ->
-                            []
+                            [ text "" ]
                    )
             )

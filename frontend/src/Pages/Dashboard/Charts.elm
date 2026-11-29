@@ -269,6 +269,18 @@ dailyCalendar ctx collapsed toggleMsg days =
                 )
 
 
+{-| Every optional part keeps its place in the card (an empty text node when
+absent), so the chart below it is never re-created when a part appears.
+-}
+slot : List (Html msg) -> List (Html msg)
+slot parts =
+    if List.isEmpty parts then
+        [ text "" ]
+
+    else
+        parts
+
+
 chunk : Int -> List a -> List (List a)
 chunk n list =
     if List.isEmpty list then
@@ -415,7 +427,7 @@ shineChart ctx s =
                 }
     in
     div [ class "chart-container", testid "chart-container", HA.attribute "data-chart" "shine-historical" ]
-        (List.concat
+        (List.concatMap slot
             [ [ div [ class "chart-header" ]
                     [ span [ class "chart-title", testid "chart-title" ] [ text "Shine Historical Data" ]
                     , timeSelector "shine-history-range" s.range (ShineRange s.deviceId)
@@ -850,7 +862,7 @@ overviewChart ctx o =
                     []
     in
     div [ class "chart-container", testid "chart-container", HA.attribute "data-chart" "energy-overview", style "position" "relative" ]
-        (List.concat
+        (List.concatMap slot
             [ [ div [ class "chart-header" ]
                     [ span [ class "chart-title", testid "chart-title" ]
                         (text "Energy Overview"
