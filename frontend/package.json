@@ -1,0 +1,19 @@
+{
+  "name": "nunsolar-open-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --dev",
+    "test": "elm-test"
+  },
+  "dependencies": {
+    "nun-db": "1.8.3"
+  },
+  "devDependencies": {
+    "elm": "^0.19.1-6",
+    "elm-test": "^0.19.1-revision12",
+    "esbuild": "^0.24.0"
+  }
+}

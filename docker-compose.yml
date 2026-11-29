@@ -1,0 +1,37 @@
+# NunSolar + NunDB (live updates). On start NunSolar logs in to nun-db with the
+# admin account and creates its database, a writer user and a read-only user.
+services:
+  nun-db:
+    image: mateusfreira/nun-db:latest
+    restart: unless-stopped
+    environment:
+      NUN_USER: ${NUNDB_ADMIN_USER:-nun}
+      NUN_PWD: ${NUNDB_ADMIN_PASSWORD:-nun-pwd}
+    ports:
+      - "3012:3012"   # WebSocket: the browser connects here for live updates
+    volumes:
+      - nundb-data:/data
+
+  nunsolar:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - nun-db
+    environment:
+      PORT: 3001
+      DB_PATH: /data/nunsolar.db
+      NUNDB_URL: ws://nun-db:3012
+      # What browsers use to reach nun-db (set to ws://<this host>:3012 when not localhost).
+      NUNDB_PUBLIC_URL: ${NUNDB_PUBLIC_URL:-ws://localhost:3012}
+      NUNDB_ADMIN_USER: ${NUNDB_ADMIN_USER:-nun}
+      NUNDB_ADMIN_PASSWORD: ${NUNDB_ADMIN_PASSWORD:-nun-pwd}
+      NUNSOLAR_DEMO: ${NUNSOLAR_DEMO:-0}
+      TIMEZONE: ${TIMEZONE:-America/Sao_Paulo}
+    ports:
+      - "3001:3001"
+    volumes:
+      - nunsolar-data:/data
+
+volumes:
+  nundb-data:
+  nunsolar-data:

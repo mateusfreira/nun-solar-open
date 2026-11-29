@@ -1,0 +1,320 @@
+/*
+ * NunSolar on a TV. One 16:9 canvas of 80 × 45 rem; the root font size follows the screen, so
+ * 1280×720 (what a Chromecast renders), 1080p and 4K all show the same layout — 1rem is 16px at 720p.
+ *
+ * Kept to CSS that old TV browsers know (no flex gap, no inset, no aspect-ratio), and the only
+ * animations move with `transform`, which a TV stick can do without repainting.
+ */
+html.tv {
+  font-size: 1.25vw;
+  /* 1/80 of the width or 1/45 of the height, whichever is smaller: the canvas always fits. */
+  font-size: min(calc(100vw / 80), calc(100vh / 45));
+}
+
+html.tv, html.tv body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #070b14;
+  color: #f1f5f9;
+  font-family: Roboto, 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  cursor: none;
+}
+
+.tv-root {
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 20% 0%, #101b33 0%, #070b14 60%);
+}
+
+/* Centred 16:9 canvas. The padding is the TV-safe area: many sets crop a few percent of each edge. */
+.tv-frame {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 80rem; height: 45rem;
+  margin: -22.5rem 0 0 -40rem;
+  box-sizing: border-box;
+  padding: 1.7rem 2.5rem 1.5rem;
+  display: grid;
+  grid-template-rows: 5.4rem minmax(0, 1fr) 2.2rem;
+  grid-row-gap: 1.1rem;
+  /* A wall display shows the same shapes for months: nudge everything a few pixels now and then. */
+  animation: tv-drift 720s steps(1, end) infinite;
+}
+
+@keyframes tv-drift {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(0.3rem, 0.2rem); }
+  50% { transform: translate(0, 0.35rem); }
+  75% { transform: translate(-0.3rem, 0.15rem); }
+}
+
+.tv-icon { width: 1.4em; height: 1.4em; flex: none; vertical-align: -0.3em; }
+
+.tv-message {
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  color: #93a3b8;
+  background: #070b14;
+}
+.tv-message .tv-logo { margin-right: 1rem; }
+.tv-logo { color: #f59e0b; width: 2.4rem; height: 2.4rem; }
+
+/* ───────────── header ───────────── */
+
+.tv-header { display: flex; align-items: center; min-width: 0; }
+.tv-brand { flex: 1 1 auto; min-width: 0; margin-right: 2rem; }
+.tv-brand-row { display: flex; align-items: center; }
+.tv-brand-name { font-size: 1.9rem; font-weight: 700; letter-spacing: 0.01em; margin: 0 1.1rem 0 0.7rem; }
+
+.tv-pill {
+  display: inline-flex; align-items: center;
+  padding: 0.25rem 0.9rem;
+  border-radius: 2rem;
+  font-size: 1rem; font-weight: 600;
+  background: rgba(34, 197, 94, 0.14); color: #4ade80;
+}
+.tv-pill i { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: currentColor; margin-right: 0.5rem; }
+.tv-pill.tone-warn { background: rgba(251, 191, 36, 0.16); color: #fbbf24; }
+.tv-pill.tone-alert { background: rgba(248, 113, 113, 0.18); color: #f87171; }
+
+.tv-sentence {
+  margin: 0.55rem 0 0;
+  font-size: 1.3rem; line-height: 1.3;
+  color: #b6c2d4;
+  max-height: 3.4rem; overflow: hidden;
+}
+
+.tv-weather { display: flex; align-items: center; margin-right: 2.2rem; color: #cbd5e1; }
+.tv-weather-icon { width: 3.6rem; height: 3.6rem; margin-right: 0.8rem; color: #93c5fd; }
+.tv-weather b { display: block; font-size: 2.3rem; line-height: 1; font-weight: 700; color: #f1f5f9; }
+.tv-weather small { display: block; font-size: 0.95rem; color: #93a3b8; margin-top: 0.2rem; white-space: nowrap; }
+
+.tv-clock { text-align: right; flex: none; }
+.tv-clock b { display: block; font-size: 4.2rem; line-height: 1; font-weight: 700; letter-spacing: -0.02em; }
+.tv-clock small { display: block; font-size: 1.1rem; color: #93a3b8; margin-top: 0.3rem; white-space: nowrap; }
+.tv-clock small::first-letter { text-transform: uppercase; }
+
+/* ───────────── layout ───────────── */
+
+.tv-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 25rem;
+  grid-column-gap: 1.5rem;
+  min-height: 0;
+}
+
+/* ───────────── power flow: four nodes around one bus ───────────── */
+
+.tv-flow {
+  display: grid;
+  grid-template-columns: 18.5rem minmax(0, 1fr) 3rem minmax(0, 1fr) 18.5rem;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  grid-row-gap: 1.1rem;
+  min-height: 0;
+}
+.tv-flow > :nth-child(1) { grid-column: 1; grid-row: 1; }
+.tv-flow > :nth-child(2) { grid-column: 2; grid-row: 1; }
+.tv-flow > :nth-child(3) { grid-column: 3; grid-row: 1 / span 2; }
+.tv-flow > :nth-child(4) { grid-column: 4; grid-row: 1; }
+.tv-flow > :nth-child(5) { grid-column: 5; grid-row: 1; }
+.tv-flow > :nth-child(6) { grid-column: 1; grid-row: 2; }
+.tv-flow > :nth-child(7) { grid-column: 2; grid-row: 2; }
+.tv-flow > :nth-child(8) { grid-column: 4; grid-row: 2; }
+.tv-flow > :nth-child(9) { grid-column: 5; grid-row: 2; }
+
+.tv-node, .tv-card {
+  box-sizing: border-box;
+  background: rgba(17, 26, 44, 0.92);
+  border: 0.0625rem solid #1f2b44;
+  border-radius: 1.1rem;
+}
+
+.tv-node {
+  padding: 1.15rem 1.4rem;
+  border-top: 0.3rem solid currentColor;
+  min-height: 0; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.tv-node h2 {
+  margin: 0;
+  font-size: 1.02rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #93a3b8;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tv-node h2 .tv-icon { color: var(--tone); margin-right: 0.55rem; font-size: 1.15rem; }
+.tv-node-value { margin: 0.35rem 0 0; line-height: 1; color: #f8fafc; white-space: nowrap; }
+.tv-node-value b { font-size: 4.9rem; font-weight: 700; letter-spacing: -0.03em; }
+.tv-node-value span { font-size: 1.9rem; font-weight: 600; margin-left: 0.4rem; color: #cbd5e1; }
+.tv-node-sub { margin: 0.6rem 0 0; font-size: 1.08rem; color: var(--tone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-node-note { margin: 0.35rem 0 0; font-size: 0.98rem; color: #fbbf24; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-node-note .tv-icon { margin-right: 0.35rem; }
+.tv-node.is-stale .tv-node-value { opacity: 0.55; }
+
+/* The top stripe takes `color`; the text inside sets its own. */
+.tone-sun { --tone: #fbbf24; color: #fbbf24; }
+.tone-house { --tone: #cbd5e1; color: #94a3b8; }
+.tone-network { --tone: #22d3ee; color: #22d3ee; }
+.tone-charging { --tone: #4ade80; color: #22c55e; }
+.tone-discharging { --tone: #fb923c; color: #f97316; }
+.tone-idle { --tone: #93a3b8; color: #475569; }
+
+.tv-soc { height: 0.7rem; margin-top: 0.7rem; border-radius: 0.4rem; background: #1f2b44; overflow: hidden; }
+.tv-soc i { display: block; height: 100%; border-radius: 0.4rem; background: var(--tone); }
+
+.tv-wire {
+  position: relative;
+  align-self: center;
+  height: 0.6rem;
+  margin: 0 0.35rem;
+  border-radius: 0.3rem;
+  background: #172136;
+  overflow: hidden;
+}
+.tv-wire i {
+  position: absolute;
+  top: 0; bottom: 0; left: -1.2rem; right: -1.2rem;
+  background: repeating-linear-gradient(90deg, currentColor 0, currentColor 0.55rem, transparent 0.55rem, transparent 1.2rem);
+  animation: tv-dash 1.5s linear infinite;
+  will-change: transform;
+}
+.tv-wire.is-rev i { animation-direction: reverse; }
+@keyframes tv-dash {
+  from { transform: translateX(-1.2rem); }
+  to { transform: translateX(0); }
+}
+
+.tv-bus { position: relative; }
+.tv-bus::before {
+  content: '';
+  position: absolute;
+  left: 50%; top: 25%; bottom: 25%;
+  width: 0.6rem; margin-left: -0.3rem;
+  border-radius: 0.3rem;
+  background: #24324f;
+}
+.tv-bus span {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 3rem; height: 3rem; margin: -1.5rem 0 0 -1.5rem;
+  border-radius: 50%;
+  background: #0b1324; border: 0.15rem solid #24324f;
+  display: flex; align-items: center; justify-content: center;
+  color: #fbbf24; font-size: 1.1rem;
+}
+
+/* ───────────── side: stored energy + how long it lasts ───────────── */
+
+.tv-side { display: flex; flex-direction: column; min-height: 0; }
+.tv-card { padding: 0.9rem 1.3rem; flex: none; }
+.tv-card + .tv-card { margin-top: 1.1rem; }
+.tv-card h2 {
+  margin: 0 0 0.45rem;
+  font-size: 1.02rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #93a3b8;
+}
+
+.tv-total { margin: 0; white-space: nowrap; line-height: 1; }
+.tv-total b { font-size: 3.4rem; font-weight: 700; letter-spacing: -0.02em; }
+.tv-total span { font-size: 1.4rem; font-weight: 600; color: #cbd5e1; margin-left: 0.35rem; }
+.tv-total small { font-size: 1.1rem; color: #93a3b8; margin-left: 0.8rem; }
+.tv-total small span { font-size: inherit; margin: 0; color: #f1f5f9; }
+
+.tv-bar { display: flex; height: 1.1rem; margin: 0.75rem 0 0.55rem; }
+.tv-seg { position: relative; flex-basis: 0; background: #1f2b44; border-radius: 0.3rem; overflow: hidden; }
+.tv-seg + .tv-seg { margin-left: 0.3rem; }
+.tv-seg i { position: absolute; left: 0; top: 0; bottom: 0; }
+/* Hatched = reserve below the cut-off, same as the Energy Flow page. */
+.tv-seg u {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  background: repeating-linear-gradient(135deg, rgba(7, 11, 20, 0.6) 0, rgba(7, 11, 20, 0.6) 0.2rem, transparent 0.2rem, transparent 0.4rem);
+}
+
+.tv-banks { list-style: none; margin: 0; padding: 0; }
+.tv-banks li { display: flex; align-items: center; height: 1.8rem; font-size: 1.2rem; }
+.tv-banks li > i { width: 0.8rem; height: 0.8rem; border-radius: 0.2rem; margin-right: 0.7rem; flex: none; }
+.tv-banks li > span { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-banks li > small { font-size: 1rem; color: #93a3b8; margin-right: 1rem; white-space: nowrap; }
+.tv-banks li > b { font-size: 1.45rem; min-width: 3.6rem; text-align: right; }
+
+.tv-runtime { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.tv-runtime ul { list-style: none; margin: 0; padding: 0; }
+.tv-runtime li { display: flex; align-items: center; padding: 0.12rem 0; }
+.tv-runtime li > .tv-icon { font-size: 1.5rem; margin-right: 0.9rem; color: #93a3b8; }
+.tv-runtime li div { min-width: 0; }
+.tv-runtime label { display: block; font-size: 0.9rem; line-height: 1.15; color: #93a3b8; }
+.tv-runtime b { display: block; font-size: 1.4rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-runtime b .tv-icon { font-size: 1.1rem; margin-right: 0.35rem; }
+/* The second line may wrap: some answers are a full sentence, and the chart below gives up the room. */
+.tv-runtime small { display: block; font-size: 0.92rem; line-height: 1.2; color: #93a3b8; }
+.tv-runtime li.is-ok b { color: #4ade80; }
+.tv-runtime li.is-warn b { color: #fbbf24; }
+.tv-muted { margin: 0.4rem 0 0; font-size: 1.1rem; color: #93a3b8; }
+
+.tv-timeline { flex: 1 1 3.2rem; min-height: 2.8rem; margin-top: 0.4rem; display: flex; flex-direction: column; }
+.tv-timeline-plot { position: relative; flex: 1 1 auto; min-height: 0; border-bottom: 0.0625rem solid #24324f; border-radius: 0.3rem 0.3rem 0 0; overflow: hidden; }
+.tv-timeline-plot svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.tv-timeline-plot path { opacity: 0.9; }
+.tv-night { fill: rgba(2, 6, 14, 0.55); }
+.tv-now { position: absolute; top: 0; bottom: 0; width: 0.12rem; background: #f8fafc; }
+.tv-out { position: absolute; bottom: 0.1rem; width: 0.7rem; height: 0.7rem; margin-left: -0.35rem; border-radius: 50%; background: #f87171; box-shadow: 0 0 0 0.15rem #070b14; }
+.tv-days { position: relative; height: 1.15rem; flex: none; }
+.tv-days span { position: absolute; top: 0; padding-left: 0.3rem; border-left: 0.0625rem solid #24324f; font-size: 0.85rem; line-height: 1.15rem; color: #93a3b8; white-space: nowrap; }
+
+/* ───────────── footer ───────────── */
+
+.tv-footer { display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
+.tv-chip {
+  display: inline-flex; align-items: center; flex: none;
+  padding: 0.3rem 0.9rem; margin-right: 0.7rem;
+  border-radius: 2rem;
+  font-size: 1rem;
+  background: rgba(17, 26, 44, 0.92); border: 0.0625rem solid #1f2b44; color: #b6c2d4;
+}
+.tv-chip .tv-icon { margin-right: 0.45rem; }
+.tv-chip.tone-on { color: #4ade80; border-color: rgba(74, 222, 128, 0.35); }
+.tv-chip.tone-warn { color: #fbbf24; border-color: rgba(251, 191, 36, 0.4); }
+.tv-chip.tone-alert { color: #fecaca; background: rgba(185, 28, 28, 0.35); border-color: #f87171; font-weight: 600; }
+
+/* ───────────── with a photo behind (the house) ─────────────
+ * The photo fills the screen under a dark veil — heavier at the top and bottom, where text sits
+ * straight on it — and the cards turn to dark glass so the house shows through them. No blur:
+ * a TV stick cannot afford it. */
+.tv-photo {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  background-size: cover;
+  background-position: center;
+}
+.tv-photo::after {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  background: linear-gradient(180deg, rgba(4, 8, 16, 0.86) 0%, rgba(4, 8, 16, 0.58) 20%, rgba(4, 8, 16, 0.42) 55%, rgba(4, 8, 16, 0.6) 84%, rgba(4, 8, 16, 0.86) 100%);
+}
+.has-photo .tv-node, .has-photo .tv-card { background: rgba(8, 13, 25, 0.66); border-color: rgba(255, 255, 255, 0.14); }
+.has-photo .tv-node { border-top-color: currentColor; }
+.has-photo .tv-chip { background: rgba(8, 13, 25, 0.74); border-color: rgba(255, 255, 255, 0.16); }
+.has-photo .tv-chip.tone-alert { background: rgba(153, 27, 27, 0.82); }
+.has-photo .tv-header { text-shadow: 0 0.06rem 0.35rem rgba(0, 0, 0, 0.75); }
+.has-photo .tv-sentence { color: #dbe3ee; }
+.has-photo .tv-clock small, .has-photo .tv-weather small { color: #c3cedc; }
+/* Grey labels need a step more contrast on glass than on the solid cards. */
+.has-photo .tv-node h2, .has-photo .tv-card h2, .has-photo .tv-total small, .has-photo .tv-banks li > small,
+.has-photo .tv-runtime label, .has-photo .tv-runtime small, .has-photo .tv-days span, .has-photo .tv-muted { color: #b9c5d6; }
+.has-photo .tv-wire { background: rgba(8, 13, 25, 0.7); }
+.has-photo .tv-bus::before { background: rgba(203, 213, 225, 0.4); }
+.has-photo .tv-soc, .has-photo .tv-seg { background: rgba(148, 163, 184, 0.28); }
+
+/* `?motion=0`, or a screen that asks for less motion: everything holds still. */
+html.tv-still .tv-wire i, html.tv-still .tv-frame { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tv-wire i, .tv-frame { animation: none; }
+}

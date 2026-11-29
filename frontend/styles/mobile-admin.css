@@ -1,0 +1,150 @@
+/* Phone layout fixes (≤ 640px) for the admin pages — see e2e/mobile/admin.spec.ts.
+ * Pages: /devices, /cameras, /rentals, /rules, /events, /settings.
+ * Everything here is phone-only; desktop layout is untouched. Inline styles in the
+ * components are overridden with !important where needed. */
+
+@media (max-width: 640px) {
+  /* ── /devices ───────────────────────────────────────────────── */
+  .dm-container { padding: 12px; }
+  .dm-header > div { flex: 1 1 100%; }
+  .dm-header > div > .dm-btn { flex: 1 1 0; }
+
+  /* Device rows: name/meta on top, controls on their own wrapped line below. */
+  .dm-device-row { flex-wrap: wrap; gap: 8px 10px; padding: 12px; }
+  .dm-device-row-info { flex: 1 1 calc(100% - 30px); }
+  .dm-device-row-name { font-size: 15px; overflow-wrap: anywhere; }
+  .dm-device-row-meta { overflow-wrap: anywhere; }
+  .dm-device-row-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .dm-device-row-actions .dm-btn { min-height: 40px; padding: 6px 11px; display: inline-flex; align-items: center; }
+  .dm-device-row-actions .dm-btn-danger { margin-left: auto; }
+
+  /* Discovery panels: header actions wrap under the title. */
+  .dm-discovery { padding: 12px; }
+  .dm-discovery-header { flex-wrap: wrap; gap: 8px; }
+  .dm-discovered-item { flex-wrap: wrap; padding: 10px; }
+  .dm-discovered-info { flex: 1 1 calc(100% - 30px); }
+  .dm-discovered-meta { white-space: normal; overflow-wrap: anywhere; }
+  .dm-discovered-action { flex-wrap: wrap; margin-left: 20px; }
+
+  /* Form card + battery voltage→SOC map. */
+  .dm-form-card { padding: 14px; }
+  .dm-vsoc-row { flex-wrap: wrap; }
+  .dm-vsoc-input { flex: 1 1 0; min-width: 0; }
+
+  /* Device "Actions" dialog (shared DeviceDialog; scoped to /devices): fit the
+   * screen, scroll inside, and give the action bar the same side padding as the rest. */
+  .dm-container .efh-popup-overlay { padding: 10px; }
+  .dm-container .efh-popup.dad { max-height: calc(100dvh - 20px); }
+  .dm-container .efh-popup.dad .efh-popup-header { padding: 12px 14px; }
+  .dm-container .efh-popup.dad .efh-popup-close { min-width: 40px; min-height: 40px; }
+  .dm-container .efh-popup.dad > .dab { margin: 12px 14px; }
+
+  /* Tuya LAN bridge: the 5-column table reflows into one stacked card per device. */
+  .tbp-head { flex-wrap: wrap; align-items: flex-start !important; }
+  .tbp-title { flex-wrap: wrap; min-width: 0; flex: 1 1 0; }
+  .tbp-host { flex: 1 1 100%; overflow-wrap: anywhere; }
+  .tbp-head .dm-btn { min-height: 40px !important; }
+  .tbp-table, .tbp-table tbody { display: block; width: 100% !important; }
+  .tbp-table thead { display: none; }
+  .tbp-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "name status" "ep ep" "proto seen";
+    column-gap: 8px;
+    row-gap: 2px;
+    padding: 8px 0;
+  }
+  .tbp-table td { padding: 0 !important; min-width: 0; }
+  .tbp-table td:nth-child(1) { grid-area: name; font-weight: 600; }
+  .tbp-table td:nth-child(2) { grid-area: ep; font-size: 12px; overflow-wrap: anywhere; }
+  .tbp-table td:nth-child(3) { grid-area: proto; font-size: 12px; color: var(--text-secondary); }
+  .tbp-table td:nth-child(3)::before { content: "Protocol "; }
+  .tbp-table td:nth-child(4) { grid-area: seen; justify-self: end; font-size: 12px; }
+  .tbp-table td:nth-child(5) { grid-area: status; font-size: 12px; }
+
+  /* ── /cameras ───────────────────────────────────────────────── */
+  .cam-page [data-testid^="camera-event-"] { min-height: 52px; }
+  .cam-page [data-testid^="camera-event-"] > div { min-width: 0; }
+  .cam-page [data-testid="camera-media-modal"] { padding: 10px !important; }
+  /* Counter form: one field per line (labels were wrapping and misaligning inputs). */
+  .cam-page [data-testid="counter-form"] .dm-field { flex: 1 1 100% !important; min-width: 0 !important; }
+  .cam-page [data-testid="counter-form"] .dm-field:has(> input[type="checkbox"]) { flex-direction: row; align-items: center; gap: 8px; min-height: 40px; }
+
+  /* ── /rentals ───────────────────────────────────────────────── */
+  .rnt-page .dm-form-card { padding: 14px; }
+  .rnt-payments-scroll { -webkit-overflow-scrolling: touch; }
+  /* Keep the property name visible while the month columns scroll. */
+  .rnt-payments-scroll .rnt-col-name {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--bg-secondary);
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rnt-payments-scroll td[data-testid^="pay-cell-"],
+  .rnt-payments-scroll td[data-testid^="tax-cell-"] { min-width: 32px; height: 36px; }
+  .rnt-page [data-testid="rentals-map-card"] { overflow: hidden; }
+  /* ROI table scrolls in its own box; keep money values on one line. */
+  .rnt-page [data-testid="roi-table"] :is(td, th):not(:first-child) { white-space: nowrap; }
+  /* Property form checkboxes: box + label on one line, full-row tap target. */
+  .rnt-page .dm-field:has(> input[type="checkbox"]) {
+    flex-direction: row !important;
+    justify-content: flex-start;
+    align-self: stretch !important;
+    min-height: 40px;
+    padding-bottom: 0 !important;
+  }
+  .rnt-page .dm-field > input[type="checkbox"] { width: 20px; height: 20px; flex-shrink: 0; }
+
+  /* ── /rules ─────────────────────────────────────────────────── */
+  .rules-section { padding: 12px; }
+  .rules-section .dm-form-card { padding: 12px; }
+  .rl-card { padding: 12px !important; }
+  .rl-head { gap: 10px; align-items: flex-start !important; }
+  .rl-head > div { min-width: 0; }
+  .rl-head .toggle { flex-shrink: 0; }
+  .rl-flow { gap: 8px !important; }
+  .rl-when, .rl-do { flex: 1 1 100% !important; min-width: 0 !important; }
+  .rl-when > div > div, .rl-do > div > div { min-width: 0 !important; max-width: 100%; }
+  /* The sideways THEN arrow becomes a small downward divider. */
+  .rl-arrow { flex: 1 1 100%; flex-direction: row !important; justify-content: flex-start !important; gap: 6px !important; padding: 0 !important; }
+  .rl-arrow svg { transform: rotate(90deg); width: 18px; height: 18px; }
+  .rl-footer-actions { flex: 1 1 100%; }
+  .rl-footer-actions .dm-btn { flex: 1 1 0; min-height: 40px; }
+  /* Rule form: condition/action rows wrap two fields per line; wide fields
+   * (device, metric, target — flex ≥ 2 inline) take the full line. */
+  .rules-section .dm-form-card div[style*="flex-wrap: wrap"] > .dm-field { flex: 1 1 120px !important; min-width: 0 !important; }
+  .rules-section .dm-form-card div[style*="flex-wrap: wrap"] > .dm-field[style*="flex: 2"],
+  .rules-section .dm-form-card div[style*="flex-wrap: wrap"] > .dm-field[style*="flex: 3"] { flex-basis: 100% !important; }
+
+  /* ── /events ────────────────────────────────────────────────── */
+  .events-section { padding: 14px; }
+  /* The log is the whole page here — use the screen instead of a 300px box. */
+  .events-section .event-list { max-height: calc(100dvh - 120px); }
+  .events-section .event-item { flex-wrap: wrap; gap: 2px 10px; padding: 10px 0; }
+  .events-section .event-time { min-width: 0; }
+  .events-section .event-type { width: auto !important; min-width: 0; flex: 1 1 0; overflow-wrap: anywhere; }
+  .events-section .event-message { flex: 1 1 100%; overflow-wrap: anywhere; }
+
+  /* ── /settings ──────────────────────────────────────────────── */
+  .set-page > div[data-testid^="settings-group-"] { padding: 12px !important; }
+  .set-page input, .set-page select, .set-page textarea { min-width: 0; max-width: 100%; }
+  .set-page [data-testid="telegram-recent-chats"] .dm-btn { min-width: 44px; }
+  .set-page [data-testid^="telegram-recent-"] { flex-wrap: wrap; }
+  .set-page [data-testid="telegram-settings"] button[aria-label^="Remove"] { min-width: 32px; min-height: 32px; }
+}
+
+/* Devices → Servers: keep addresses on one line, drop "last reading" on phones. */
+@media (max-width: 640px) {
+  [data-testid="servers-panel"] .sp-col-last,
+  [data-testid="servers-panel"] .sp-col-addr { display: none; }
+  [data-testid="servers-panel"] .sp-addr-inline { display: block !important; overflow-wrap: anywhere; }
+  [data-testid="servers-panel"] table { font-size: 12px; }
+}

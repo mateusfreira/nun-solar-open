@@ -1,0 +1,123 @@
+.ef-root {
+  /* Follows the dashboard theme (styles/global.css): dark by default, light via [data-theme="light"]. */
+  --ink: var(--text-primary, #f1f5f9); --muted: var(--text-secondary, #94a3b8);
+  --card: var(--bg-secondary, #1e293b); --card-2: var(--bg-card, #334155); --line: var(--border, #475569);
+  --solar: var(--accent-solar, #f59e0b); --ac: #f97316; --battery: var(--accent-battery, #22c55e);
+  --dc: #8b5cf6; --network: var(--accent-grid, #3b82f6); --warn: #f97316;
+  --sky-top: #1e293b; --sky-bottom: #162032; --ground: #0f172a;
+  --sheath: #334155; --core: #475569; --pulse: #ffffff;
+  --tag-solar: #fbbf24; --tag-ac: #fb923c; --tag-battery: #4ade80; --tag-dc: #a78bfa; --tag-network: #60a5fa;
+  --ok-text: #4ade80; --warn-text: #fb923c; --stale-bg: #3b2a22;
+  --soft: rgba(148, 163, 184, 0.10); --soft-ok: rgba(34, 197, 94, 0.14); --soft-warn: rgba(249, 115, 22, 0.14);
+  --shadow: rgba(0, 0, 0, 0.35);
+  min-height: 100vh; background: var(--bg-primary, #0f172a); color: var(--ink);
+  padding: 24px 16px 56px;
+}
+[data-theme="light"] .ef-root {
+  --sky-top: #f8fafc; --sky-bottom: #eef2f7; --ground: #e2e8f0;
+  --sheath: #e2e8f0; --core: #cbd5e1; --pulse: #fffbe8;
+  --tag-solar: #9a6a00; --tag-ac: #c2410c; --tag-battery: #15803d; --tag-dc: #6d28d9; --tag-network: #1d4ed8;
+  --ok-text: #15803d; --warn-text: #c2410c; --stale-bg: #fff6f0;
+  --soft: #f1f5f9; --soft-ok: #ecfdf3; --soft-warn: #fff4ea;
+  --shadow: rgba(15, 23, 42, 0.10);
+}
+.ef-loading { display: grid; place-items: center; color: var(--muted); }
+
+.ef-header { max-width: 1600px; margin: 0 auto 8px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.ef-header h1 { margin: 0; font-size: 30px; letter-spacing: -0.03em; }
+.ef-sentence { margin: 4px 0 0; font-size: 18px; color: var(--muted); }
+.ef-legend { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.ef-legend span[class^='k-']::before { content: ''; display: inline-block; width: 18px; height: 5px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+.k-solar::before { background: var(--solar); }
+.k-ac::before { background: var(--ac); }
+.k-battery::before { background: var(--battery); }
+.k-dc::before { background: var(--dc); }
+.k-network::before { background: var(--network); }
+.ef-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--ink); }
+.ef-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--battery); box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.2); }
+.ef-pill.is-stale { color: var(--warn); }
+.ef-pill.is-stale i { background: var(--warn); box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.2); }
+.ef-pill.is-replay { color: var(--accent, #60a5fa); }
+.ef-pill.is-replay i { background: var(--accent, #60a5fa); box-shadow: 0 0 0 4px rgba(96, 165, 250, 0.2); animation: none; }
+
+.ef-scene { display: block; width: 100%; max-width: 1600px; height: auto; margin: 0 auto; border-radius: 28px; }
+
+/* cables */
+.ef-cable path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.ef-sheath { stroke: var(--sheath); }
+.ef-core { stroke: var(--core); }
+.ef-cable.is-on .ef-sheath { stroke: var(--card); }
+.ef-solar.is-on .ef-core { stroke: var(--solar); }
+.ef-ac.is-on .ef-core { stroke: var(--ac); }
+.ef-battery.is-on .ef-core, .ef-cable.ef-battery.is-on .ef-core { stroke: var(--battery); }
+.ef-dc.is-on .ef-core { stroke: var(--dc); }
+.ef-network.is-on .ef-core { stroke: var(--network); }
+.ef-glow { stroke-opacity: 0.18; filter: blur(4px); }
+.ef-solar .ef-glow { stroke: var(--solar); }
+.ef-ac .ef-glow { stroke: var(--ac); }
+.ef-cable.ef-battery .ef-glow { stroke: var(--battery); }
+.ef-dc .ef-glow { stroke: var(--dc); }
+.ef-network .ef-glow { stroke: var(--network); }
+.ef-pulse { stroke: var(--pulse); stroke-dasharray: 0.1 26; animation: ef-flow linear infinite; }
+@keyframes ef-flow { to { stroke-dashoffset: -26.1; } }
+
+.ef-tag rect { fill: var(--card); stroke-width: 2; }
+.ef-tag text { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ef-tag.ef-solar rect { stroke: var(--solar); } .ef-tag.ef-solar text { fill: var(--tag-solar); }
+.ef-tag.ef-ac rect { stroke: var(--ac); } .ef-tag.ef-ac text { fill: var(--tag-ac); }
+.ef-tag.ef-battery rect { stroke: var(--battery); } .ef-tag.ef-battery text { fill: var(--tag-battery); }
+.ef-tag.ef-dc rect { stroke: var(--dc); } .ef-tag.ef-dc text { fill: var(--tag-dc); }
+.ef-tag.ef-network rect { stroke: var(--network); } .ef-tag.ef-network text { fill: var(--tag-network); }
+
+/* labels */
+.ef-label rect { fill: var(--card); }
+.ef-label rect { stroke: var(--line); stroke-width: 1; }
+.ef-label.is-stale rect { fill: var(--stale-bg); }
+.ef-label-title { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; fill: var(--muted); }
+.ef-label-value { font-size: 30px; font-weight: 650; letter-spacing: -0.03em; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.ef-label-sub { font-size: 13px; fill: var(--muted); }
+.ef-label-sub.tone-charging { fill: var(--ok-text); font-weight: 600; }
+.ef-label-sub.tone-discharging { fill: var(--warn-text); font-weight: 600; }
+.ef-label-sub.tone-sun { fill: var(--tag-solar); }
+.ef-label-stale { font-size: 12px; font-weight: 600; fill: var(--warn); }
+.ef-plug-text { font-size: 14px; fill: var(--muted); }
+.ef-plug-text.is-on { fill: var(--tag-ac); font-weight: 600; }
+
+/* device details */
+.ef-lcd { font: 600 14px ui-monospace, 'SF Mono', Menlo, monospace; fill: #7ee2b8; }
+.ef-lcd-dim { fill: #5b8f7c; font-size: 12px; }
+.ef-pack-text { font-size: 12px; font-weight: 600; fill: #e8ecf0; letter-spacing: 0.04em; }
+.ef-pack-text.ef-big { font-size: 22px; }
+.ef-pack-sub { font-size: 11px; fill: #aeb7c2; }
+.ef-eco-soc { font-size: 18px; font-weight: 700; fill: #f4f6f8; }
+.ef-eco-model { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; fill: #c9ced4; }
+.ef-rays { transform-origin: 0 0; animation: ef-spin 60s linear infinite; }
+@keyframes ef-spin { to { transform: rotate(360deg); } }
+.ef-charging { animation: ef-breathe 2.4s ease-in-out infinite; }
+@keyframes ef-breathe { 50% { opacity: 0.55; } }
+.ef-battery.is-charging .ef-led, .ef-blink { animation: ef-breathe 1.2s ease-in-out infinite; }
+.ef-window { transition: opacity 1s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ef-pulse, .ef-rays, .ef-charging, .ef-led, .ef-blink { animation: none !important; }
+}
+
+/* themed scene backdrop */
+.ef-sky-top { stop-color: var(--sky-top); }
+.ef-sky-bottom { stop-color: var(--sky-bottom); }
+.ef-ground { fill: var(--ground); opacity: 0.6; }
+.ef-shadow-flood { flood-color: var(--shadow); flood-opacity: 1; }
+
+/* SRNE / device faults */
+.ef-label.is-alert-error rect { stroke: #ef4444; stroke-width: 2; }
+.ef-label.is-alert-warning rect { stroke: var(--warn); stroke-width: 1.5; }
+.ef-label-alert { font-size: 13px; font-weight: 700; fill: #ef4444; }
+.ef-label.is-alert-warning .ef-label-alert { fill: var(--warn-text); }
+.ef-label-alert-detail { font-size: 12px; font-weight: 600; fill: var(--muted); }
+.ef-label-sub.tone-alert { fill: #ef4444; font-weight: 600; }
+.ef-lcd-alert { fill: #ff6b6b; font-size: 13px; animation: ef-blink 1.6s steps(2, start) infinite; }
+.ef-fault-led { animation: ef-blink 1s steps(2, start) infinite; }
+.ef-pill.is-alert { color: #ef4444; }
+.ef-pill.is-alert i { background: #ef4444; box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.22); }
+@keyframes ef-blink { to { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .ef-lcd-alert, .ef-fault-led { animation: none; } }

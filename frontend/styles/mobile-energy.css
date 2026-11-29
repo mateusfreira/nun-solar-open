@@ -1,0 +1,195 @@
+/* Phone layout fixes (≤ 640px) for the energy pages — see e2e/mobile/energy.spec.ts.
+   Pages: / (EnergyFlowPage), /dashboard (EnergyFlowHome + DailyEnergyCalendar + BubbleChart),
+   /central, /device-map (ScenePlanner), /floorplan. Desktop is untouched: every rule below
+   is inside a phone media query, except the default `display: none` of the phone-only readouts. */
+
+/* Phone-only scene readouts (EnergyFlowPage PhoneReadouts) — hidden on larger screens. */
+.ef-ro { display: none; }
+
+@media (max-width: 640px) {
+  /* ───────────────────────────── / Energy flow ───────────────────────────── */
+  .ef-root.efs-root { padding: 10px 2px 32px; }
+  .efs-root .ef-header { gap: 10px; margin-bottom: 10px; }
+  .efs-root .ef-header h1 { font-size: 24px; }
+  .efs-root .ef-sentence { font-size: 15px; line-height: 1.35; }
+  .efs-root .ef-legend { gap: 6px 12px; font-size: 12px; }
+  .efs-root .ef-legend span[class^='k-']::before { width: 14px; }
+  .efs-root .ef-pill { padding: 4px 10px; }
+  .efs-root .ef-scene { border-radius: 14px; }
+  .efs-layout { gap: 12px; }
+  .efs-panel { gap: 12px; }
+
+  /* the scene's own labels are ~5px tall here, so repeat the numbers below it */
+  .ef-ro { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .ef-ro-item {
+    display: flex; flex-direction: column; gap: 2px; min-width: 0; min-height: 64px; box-sizing: border-box;
+    padding: 9px 11px; border-radius: 12px; background: var(--card); border: 1px solid var(--line);
+    color: var(--ink); text-align: left; font: inherit;
+  }
+  button.ef-ro-item { cursor: pointer; }
+  button.ef-ro-item:active { border-color: var(--battery); }
+  .ef-ro-item.is-stale { background: var(--stale-bg); }
+  .ef-ro-item.is-alert-error { border-color: #ef4444; }
+  .ef-ro-item.is-alert-warning { border-color: var(--warn); }
+  .ef-ro-title { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .ef-ro-title i { font-style: normal; font-size: 14px; line-height: 1; letter-spacing: 0; }
+  .ef-ro-item.is-alert-error .ef-ro-title i { color: #ef4444; font-weight: 800; }
+  .ef-ro-value { font-size: 21px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .ef-ro-sub, .ef-ro-stale, .ef-ro-alert { font-size: 12px; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }
+  .ef-ro-sub.tone-charging { color: var(--ok-text); font-weight: 600; }
+  .ef-ro-sub.tone-discharging { color: var(--warn-text); font-weight: 600; }
+  .ef-ro-sub.tone-sun { color: var(--tag-solar); }
+  .ef-ro-sub.tone-alert { color: #ef4444; font-weight: 600; }
+  .ef-ro-stale { color: var(--warn); font-weight: 600; }
+  .ef-ro-alert { color: #ef4444; font-weight: 700; }
+  .ef-ro-alert.is-warning { color: var(--warn-text); }
+
+  /* stored energy / runtime / inverters cards */
+  .efs-card { padding: 14px; }
+  .efs-total > b { font-size: 36px; }
+  .efs-total > span { font-size: 14px; }
+  .efs-bank { gap: 8px; }
+  .efs-whatif-toggle { min-height: 36px; }
+  .efs-runtime { gap: 8px; }
+  .efs-rt { padding: 10px 12px; border-radius: 12px; }
+  .efs-rt b { font-size: 17px; }
+  /* runtime timeline: 520-unit viewBox drawn at ~300 px → enlarge its 10-unit text */
+  .efs-timeline .efs-axis { font-size: 17px; }
+  .efs-timeline .efs-mark-text { font-size: 16px; }
+  .efi-main { flex-wrap: wrap; gap: 4px 12px; }
+  .efi-spark { width: 100%; height: 32px; }
+  .efi-meta { font-size: 12px; }
+
+  .ef-devices { padding: 4px 10px 12px; margin-top: 12px; }
+  .ef-devices .hdp { margin-top: 0; padding-top: 10px; }
+  /* SRNE/EcoFlow quick controls: bottom sheet clear of the 44px sidebar rail */
+  .efs-root .efc-popover { left: 52px !important; right: 8px !important; bottom: 8px; max-height: 80vh; }
+  .efs-root .efc-close { width: 38px; height: 38px; }
+
+  /* ───────────────────── device tiles (/ and /dashboard) ───────────────────── */
+  .efs-root .hdp-header, .efh-container:not(.ef3d-page) .hdp-header { gap: 8px; }
+  .efs-root .hdp-filters, .efh-container:not(.ef3d-page) .hdp-filters { width: 100%; }
+  .efs-root .hdp-filter, .efh-container:not(.ef3d-page) .hdp-filter { flex: 1; min-height: 36px; padding: 6px 4px; }
+  /* long statuses ("Printing 38% · 3 h 16 left · layer 190/707") ran past the tile edge */
+  .efs-root .hdp-meta, .efh-container:not(.ef3d-page) .hdp-meta { white-space: normal; align-items: baseline; overflow-wrap: anywhere; }
+  .efs-root .hdp-switch, .efh-container:not(.ef3d-page) .hdp-switch { width: 46px; height: 28px; border-radius: 14px; }
+  .efs-root .hdp-knob, .efh-container:not(.ef3d-page) .hdp-knob { width: 22px; height: 22px; }
+  .efs-root .hdp-switch-on .hdp-knob, .efh-container:not(.ef3d-page) .hdp-switch-on .hdp-knob { transform: translateX(18px); }
+
+  /* ───────────────────────────── /dashboard ───────────────────────────── */
+  .efh-container:not(.ef3d-page) { padding: 12px; margin-bottom: 14px; }
+  .efh-container:not(.ef3d-page) .efh-header { gap: 8px; margin-bottom: 10px; }
+  .efh-container:not(.ef3d-page) .efh-theme-btn { min-height: 32px; padding: 4px 12px; font-size: 12px; }
+  .efh-container:not(.ef3d-page) .efh-svg-wrap { border-radius: 10px; }
+  /* Live/Today toggle on its own row, stats in a 2-column grid */
+  .efh-container:not(.ef3d-page) .efh-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; padding-top: 12px; }
+  .efh-container:not(.ef3d-page) .efh-summary > :first-child { grid-column: 1 / -1; padding: 0 !important; }
+  .efh-container:not(.ef3d-page) .efh-summary > :first-child > div { flex: 1; }
+  .efh-container:not(.ef3d-page) .efh-summary [data-testid^='efh-summary-mode'] { flex: 1; min-height: 36px; font-size: 13px !important; }
+  .efh-container:not(.ef3d-page) .efh-summary .efh-stat { min-width: 0; padding: 10px 6px; }
+  .efh-container:not(.ef3d-page) .efh-summary .efh-stat:last-child:nth-child(even) { grid-column: 1 / -1; }
+  .efh-container:not(.ef3d-page) .efh-summary .efh-stat-label { font-size: 11px; letter-spacing: 0.3px; text-align: center; }
+  .efh-container:not(.ef3d-page) .efh-summary .efh-stat-value { font-size: 20px; text-align: center; }
+
+  /* Daily Breakdown: a 7-column calendar leaves ~40 px per day → one row per day */
+  .dec .dec-box { padding: 8px !important; max-height: 360px; overflow-y: auto !important; }
+  .dec .dec-head, .dec .dec-empty { display: none !important; }
+  .dec .dec-row { display: flex !important; flex-direction: column; gap: 6px !important; }
+  .dec .dec-row + .dec-row { margin-top: 6px; }
+  /* day | produced / used | saved */
+  .dec .dec-cell {
+    display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 2px 10px;
+    text-align: left !important; padding: 8px 12px !important;
+  }
+  .dec .dec-date { grid-column: 1; grid-row: 1 / span 2; }
+  .dec .dec-date > div:first-child { justify-content: flex-start !important; gap: 6px; margin-bottom: 0 !important; }
+  .dec .dec-date > div:first-child > span:last-child { font-size: 11px !important; }
+  .dec .dec-date > div + div { font-size: 11px !important; margin: 0 !important; }
+  .dec .dec-pv { grid-column: 2; grid-row: 1; margin: 0 !important; font-size: 15px !important; }
+  .dec .dec-used { grid-column: 2; grid-row: 2; margin: 0 !important; font-size: 13px !important; }
+  .dec .dec-pv span, .dec .dec-used span { font-size: 11px !important; margin-left: 3px !important; }
+  .dec .dec-save { grid-column: 3; grid-row: 1 / span 2; margin: 0 !important; font-size: 14px !important; text-align: right; white-space: nowrap; }
+
+  /* ───────────────────────────── /central ───────────────────────────── */
+  .central { padding: 14px 4px 32px; }
+  .central-head { gap: 12px; margin-bottom: 14px; }
+  .central .central-title { font-size: 28px; }
+  .central .central-pill { padding: 6px 11px; font-size: 12px; }
+  .central-banner { flex-wrap: wrap; gap: 4px 12px; padding: 10px 12px; }
+  .central-banner-label { font-size: 11px; }
+  .central-grid { gap: 12px; }
+  .central-panel-pad { padding: 12px; }
+  .central-panel-head { padding: 12px; }
+  .rail-card { padding: 14px 12px; }
+  /* KPI strip: 2 per row instead of one huge tile per row */
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpi-tile { padding: 10px 12px; }
+  .kpi-label { font-size: 11px; letter-spacing: 0.08em; }
+  .kpi-value { font-size: 22px; }
+  .kpi-sub { font-size: 12px; }
+  /* hero photo: its floating labels and car card scale with the image (4–7 px text, 10 px buttons) —
+     keep the picture + flow wires; the same values are in the KPI strip and the Car panel below */
+  .scene-wrap { margin-bottom: 12px; }
+  .scene { border-radius: 14px; }
+  .scene > .scene-label:not(:first-of-type), .scene > .scene-veh { display: none; }
+  .scene .sl-brand { font-size: 13px; }
+  .scene .sl-status { font-size: 11px; }
+  .scene > .scene-label { padding: 4px 8px; border-radius: 8px; }
+  .scene > .scene-label:first-of-type { left: 10px !important; top: 10px !important; transform: none !important; }
+  /* property map: the 1000-wide stage is drawn at ~31 %, so pins are counter-scaled to stay legible/tappable */
+  .map-scene { aspect-ratio: 25 / 16; }
+  .map-scene .map-pin { transform: translate(-50%, -50%) scale(1.6); }
+  .scene .scene-icons { font-size: 14px; gap: 10px; }
+  /* the long device-health list scrolls inside its card */
+  [data-testid='gadget-health'] { max-height: 380px; overflow-y: auto; }
+  .health-row { padding: 9px 0; }
+  .health-name { font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+  .bal-label { width: 84px; font-size: 12px; }
+  .controls-grid { grid-template-columns: minmax(0, 1fr); }
+  .control-toggle { width: 50px; height: 30px; }
+  .control-knob { width: 24px; height: 24px; }
+  .control-toggle.on .control-knob { transform: translateX(20px); }
+  .wq-tiles { gap: 8px; }
+  .central-drawer { padding: 20px 16px 32px; width: 100vw; }
+
+  /* ───────────────────────────── /device-map ───────────────────────────── */
+  .dmap { padding: 12px 2px 32px; }
+  .dmap-head { gap: 10px; margin-bottom: 12px; }
+  .dmap .central-title { font-size: 28px; }
+  /* minmax(0,1fr): a long nowrap chip name was widening the page to 410px */
+  .dmap-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .dmap-scene { order: -1; border-radius: 12px; }
+  .dmap-empty { font-size: 14px; padding: 0 16px; text-align: center; }
+  .dmap-palette {
+    position: static; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+    max-height: 340px; overflow-y: auto; padding: 10px;
+  }
+  .dmap-palette-title, .dmap-palette > .central-hint { grid-column: 1 / -1; }
+  .dmap-chip { min-width: 0; min-height: 40px; box-sizing: border-box; padding: 6px 8px; gap: 6px; cursor: pointer; }
+  .dmap-chip-ic { font-size: 16px; flex: none; }
+  .dmap-chip-name { font-size: 12px; }
+  /* markers: bigger hit area; the remove button shows on the selected marker (no hover on touch) */
+  .dmap-marker { padding: 5px 9px 5px 6px; }
+  .dmap-marker.open .dmap-marker-x { display: flex; width: 22px; height: 22px; top: -11px; right: -11px; font-size: 13px; }
+  /* action popover becomes a bottom sheet so it is never clipped by the scene edges */
+  .dmap-pop {
+    position: fixed; left: 52px !important; right: 8px; top: auto !important; bottom: 12px; transform: none;
+    z-index: 1000; padding: 12px;
+  }
+  .dmap-pop-name { font-size: 14px; white-space: normal; }
+  .dmap-pop .dm-btn-sm { font-size: 14px; min-height: 40px; }
+
+  /* ───────────────────────────── /floorplan ───────────────────────────── */
+  .fp-container { padding: 12px; }
+  .fp-controls { gap: 10px; margin-bottom: 10px; }
+  .fp-controls .dm-btn { min-height: 36px; }
+  .fp-floor-tab { min-height: 36px; }
+  /* the 1000×800 plan squeezed to ~300 px makes device names ~3 px tall: give it room and pan it inside its card */
+  .fp-svg-wrap { overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+  .fp-svg { width: 680px; max-width: none; }
+  .fp-unplaced { margin-top: 12px; padding-top: 12px; }
+  .fp-unplaced-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .fp-unplaced-item { min-width: 0; min-height: 40px; padding: 6px 8px; gap: 6px; font-size: 12px; }
+  .fp-unplaced-icon { font-size: 16px; flex: none; }
+  .fp-unplaced-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
