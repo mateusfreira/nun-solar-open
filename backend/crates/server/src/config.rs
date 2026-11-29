@@ -21,6 +21,9 @@ pub struct ServerConfig {
     pub rule_eval_interval_ms: u64,
     /// Readings older than this are deleted daily.
     pub data_retention_days: i64,
+    /// Look-only copy of a home: no collectors, no rule engine, no device commands,
+    /// no background jobs that reach devices or clouds.
+    pub read_only: bool,
 }
 
 impl Default for ServerConfig {
@@ -33,6 +36,7 @@ impl Default for ServerConfig {
             timezone: "America/Sao_Paulo".into(),
             rule_eval_interval_ms: 5000,
             data_retention_days: 30,
+            read_only: false,
         }
     }
 }
@@ -109,6 +113,9 @@ impl Config {
         }
         if let Some(v) = get("TIMEZONE") {
             s.timezone = v;
+        }
+        if let Some(v) = get("NUNSOLAR_READ_ONLY") {
+            s.read_only = truthy(&v);
         }
         if let Some(v) = get("RULE_EVAL_INTERVAL").and_then(|v| v.parse().ok()) {
             s.rule_eval_interval_ms = v;

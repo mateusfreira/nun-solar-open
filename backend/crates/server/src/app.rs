@@ -98,8 +98,10 @@ impl App {
                 app.on_reading(batch);
             }
         });
-        tokio::spawn(rule_loop(Arc::downgrade(&app)));
-        tokio::spawn(retention_loop(Arc::downgrade(&app)));
+        if !app.cfg.server.read_only {
+            tokio::spawn(rule_loop(Arc::downgrade(&app)));
+            tokio::spawn(retention_loop(Arc::downgrade(&app)));
+        }
         app
     }
 
@@ -144,6 +146,9 @@ impl App {
     }
 
     pub fn start_all_collectors(&self) {
+        if self.cfg.server.read_only {
+            return;
+        }
         for d in self.store.devices().unwrap_or_default() {
             self.collectors.start(&d);
         }
@@ -155,6 +160,9 @@ impl App {
 
     /// Sends commands to a device. In demo mode the simulated home answers.
     pub async fn device_command(&self, device: &Device, commands: &[(String, Value)]) -> Result<Value, (u16, String)> {
+        if self.cfg.server.read_only {
+            return Err((403, "This is a read-only copy: device commands are disabled".into()));
+        }
         if let Some(rt) = &self.demo {
             return rt.apply_command(device, commands).map_err(|e| (400, e));
         }
