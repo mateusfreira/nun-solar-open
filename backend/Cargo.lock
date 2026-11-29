@@ -822,6 +822,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "nunsolar-bambu"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nunsolar-collector-common",
+ "nunsolar-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nunsolar-byd"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nunsolar-collector-common",
+ "nunsolar-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nunsolar-collector-common"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "nunsolar-core",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "webpki-roots",
+]
+
+[[package]]
 name = "nunsolar-core"
 version = "0.1.0"
 dependencies = [
@@ -839,6 +882,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "nunsolar-ecoflow"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nunsolar-collector-common",
+ "nunsolar-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nunsolar-felicity"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nunsolar-collector-common",
+ "nunsolar-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nunsolar-jbd"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nunsolar-collector-common",
+ "nunsolar-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "nunsolar-live"
 version = "0.1.0"
 dependencies = [
@@ -849,6 +931,32 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+ "tracing",
+]
+
+[[package]]
+name = "nunsolar-nest"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nunsolar-collector-common",
+ "nunsolar-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nunsolar-onvif"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nunsolar-collector-common",
+ "nunsolar-core",
+ "serde",
+ "serde_json",
+ "tokio",
  "tracing",
 ]
 
@@ -874,11 +982,22 @@ dependencies = [
  "axum",
  "chrono",
  "futures-util",
+ "nunsolar-bambu",
+ "nunsolar-byd",
+ "nunsolar-collector-common",
  "nunsolar-core",
  "nunsolar-demo",
+ "nunsolar-ecoflow",
+ "nunsolar-felicity",
+ "nunsolar-jbd",
  "nunsolar-live",
+ "nunsolar-nest",
+ "nunsolar-onvif",
  "nunsolar-rules",
+ "nunsolar-srne",
  "nunsolar-store",
+ "nunsolar-tcl",
+ "nunsolar-tuya",
  "rand 0.8.8",
  "reqwest",
  "serde",
@@ -892,6 +1011,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nunsolar-srne"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nunsolar-collector-common",
+ "nunsolar-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "nunsolar-store"
 version = "0.1.0"
 dependencies = [
@@ -899,6 +1031,32 @@ dependencies = [
  "nunsolar-core",
  "rusqlite",
  "serde_json",
+]
+
+[[package]]
+name = "nunsolar-tcl"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nunsolar-collector-common",
+ "nunsolar-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nunsolar-tuya"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nunsolar-collector-common",
+ "nunsolar-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1224,6 +1382,7 @@ version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
 dependencies = [
+ "log",
  "once_cell",
  "ring",
  "rustls-pki-types",

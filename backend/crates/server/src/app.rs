@@ -61,13 +61,14 @@ impl App {
     /// Builds the instance and starts its background loops (ingest, rules, retention).
     pub fn start(cfg: Config, store: Store, live: Publisher, demo: Option<Arc<DemoRuntime>>) -> Arc<App> {
         let (tx, mut rx) = mpsc::unbounded_channel::<ReadingBatch>();
+        let host = crate::connectors::host(&store, &live, &cfg.server.timezone);
         let factory: Factory = match &demo {
             Some(rt) => rt.factory(),
-            None => crate::connectors::factory(),
+            None => crate::connectors::factory(host.clone()),
         };
         let adapters: HashMap<&'static str, Arc<dyn Adapter>> = match &demo {
             Some(rt) => demo::adapters(rt).into_iter().map(|a| (a.id(), a)).collect(),
-            None => crate::connectors::adapters()
+            None => crate::connectors::adapters(host)
                 .into_iter()
                 .chain(PROVIDER_IDS.iter().map(|id| Arc::new(Unavailable(id)) as Arc<dyn Adapter>))
                 .fold(HashMap::new(), |mut m, a| {
