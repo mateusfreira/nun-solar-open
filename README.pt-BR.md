@@ -5,7 +5,7 @@
 > [!WARNING]
 > **Este projeto é "vibe coded".** A maior parte do código foi escrita com assistentes de programação por IA e não foi revisada linha por linha. Ele conversa com equipamentos de verdade: inversores, baterias, controladores de carga e tomadas inteligentes. Leia e confira o que ele faz antes de usar na sua instalação, principalmente automações que ligam ou desligam aparelhos ou mudam configurações de bateria ou carregador. O uso é por sua conta e risco (veja a [licença MIT](LICENSE)).
 >
-> Para instalações fora do comum ou situações críticas, fale com o autor para uma consultoria: [Mateus Freira](https://github.com/mateusfreira), ou abra uma [issue](https://github.com/mateusfreira/nun-solar-open/issues).
+> Para instalações fora do comum ou situações críticas, você pode falar com o autor sobre uma consultoria: [Mateus Freira](https://github.com/mateusfreira). Este é um projeto pessoal, então não há garantia de horário disponível; ajudo com prazer quando der. Para bugs e dúvidas, abra uma [issue](https://github.com/mateusfreira/nun-solar-open/issues).
 
 Um painel que roda no seu próprio servidor, para uma casa off-grid ou com energia solar:
 - fluxo de energia ao vivo e as baterias;

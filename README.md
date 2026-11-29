@@ -5,7 +5,7 @@
 > [!WARNING]
 > **This project is vibe coded.** Most of the code was written with AI coding assistants and has not been reviewed line by line. It talks to real equipment: inverters, batteries, charge controllers and smart plugs. Read and check what it does before you use it on your installation, especially any automation that switches devices or changes battery or charger settings. You use it at your own risk (see the [MIT license](LICENSE)).
 >
-> For unusual installations or critical situations, contact the author for consultancy: [Mateus Freira](https://github.com/mateusfreira), or open an [issue](https://github.com/mateusfreira/nun-solar-open/issues).
+> For unusual installations or critical situations, you can reach out to the author about consultancy: [Mateus Freira](https://github.com/mateusfreira). This is a personal project, so availability isn't guaranteed; I'll gladly help when I can. For bugs and questions, please open an [issue](https://github.com/mateusfreira/nun-solar-open/issues).
 
 A self-hosted dashboard for an off-grid or solar home:
 - live energy flow and the batteries;
