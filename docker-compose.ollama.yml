@@ -1,0 +1,60 @@
+# OPTIONAL: a local AI model (Ollama) next to NunSolar, so the Offgrid
+# Library "Ask", the camera counters and the Freira assistant run on your own
+# machine, with no cloud account.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.ollama.yml up -d --build
+#
+# The first start downloads the model (a few GB); later starts reuse it.
+# Choose another model with OLLAMA_MODEL (it must exist on ollama.com/library):
+#   OLLAMA_MODEL=qwen2.5:3b docker compose -f docker-compose.yml -f docker-compose.ollama.yml up -d
+#
+# Settings saved in the NunSolar Settings page (ollama_url, ollama_model,
+# llm_provider, assistant_provider) win over the values below.
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    environment:
+      # Keep the model loaded between questions.
+      OLLAMA_KEEP_ALIVE: 30m
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    # On a machine with an NVIDIA GPU (and the NVIDIA container toolkit), uncomment:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # Downloads the model once, then exits.
+  ollama-pull:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen2.5vl:3b}"]
+    restart: "no"
+
+  nunsolar:
+    depends_on:
+      - nun-db
+      - ollama
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5vl:3b}
+      # Library "Ask" and camera counters: local model instead of Claude.
+      LLM_PROVIDER: ollama
+      # Freira assistant: local model.
+      ASSISTANT_PROVIDER: local
+
+volumes:
+  ollama-models:
