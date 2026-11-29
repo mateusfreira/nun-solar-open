@@ -148,10 +148,12 @@ insideDecoder =
 
 subscriptions : Shared -> Model -> Sub Msg
 subscriptions _ model =
-    if model.open then
-        Sub.batch
+    -- The placement answer can arrive before the popover's own subscriptions exist: always listen.
+    Sub.batch
+        [ Ports.fromJs FromJs
+        , if model.open then
+            Sub.batch
             [ Sub.map CastMsg (Cast.subscriptions True)
-            , Ports.fromJs FromJs
             , Browser.Events.onKeyDown
                 (D.field "key" D.string
                     |> D.andThen
@@ -177,8 +179,9 @@ subscriptions _ model =
             , Browser.Events.onResize (\_ _ -> Resized)
             ]
 
-    else
-        Sub.none
+          else
+            Sub.none
+        ]
 
 
 onEvent : Event -> Maybe Msg
