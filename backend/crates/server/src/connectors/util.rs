@@ -3,18 +3,17 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use nunsolar_collector_common::{ConnError, Host, HostRef};
+use nunsolar_collector_common::{ConnError, Host};
 use nunsolar_core::{Device, EventLog};
 use nunsolar_demo::catalogue::DemoFound;
 use nunsolar_live::Publisher;
 use nunsolar_store::Store;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::collectors::{Collector, Sink};
-use crate::onboarding::{Adapter, FoundDevice, OnboardingError, Unavailable};
+use crate::onboarding::{FoundDevice, OnboardingError};
 
 /// The server as a connector sees it: settings and devices from the store,
 /// events stored and published live.
@@ -160,23 +159,6 @@ pub fn add_from_payload(items: Vec<(FoundDevice, String)>) -> Vec<Result<(Device
     items.iter().map(|(f, name)| Ok((new_device(f, name), vec![]))).collect()
 }
 
-/// Placeholder while a connector module is not wired.
-pub fn unavailable(id: &'static str) -> Arc<dyn Adapter> {
-    Arc::new(Unavailable(id))
-}
-
 pub fn conn<'a>(d: &'a Device, field: &str) -> Option<&'a str> {
     d.connection_info.get(field).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
-
-pub fn ok_body(v: Value) -> Result<Value, (u16, String)> {
-    Ok(v)
-}
-
-#[allow(dead_code)]
-pub fn empty() -> Value {
-    json!({})
-}
-
-#[allow(dead_code)]
-pub type HostArc = HostRef;

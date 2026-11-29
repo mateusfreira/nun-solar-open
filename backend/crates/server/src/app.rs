@@ -120,6 +120,10 @@ impl App {
         self.live.publish_readings(&batch);
         let _ = self.store.update_last_seen(&batch.device_id, batch.timestamp);
         self.collectors.note_reading(&batch.device_id, batch.timestamp);
+        // Battery banks are estimated from the batteries in them that report.
+        for derived in crate::connectors::derived_batches(self, &batch) {
+            self.on_reading(derived);
+        }
     }
 
     pub fn emit_event(&self, e: EventLog) {
