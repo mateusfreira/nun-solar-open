@@ -3,6 +3,7 @@
 import NunDb from 'nun-db';
 import en from '../locales/en.json';
 import ptBR from '../locales/pt-BR.json';
+import islands from './islands/index.js';
 
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -100,5 +101,16 @@ sub('liveConnect', (cfg) => {
 });
 sub('liveWatch', (keys) => keys.forEach(watch));
 setInterval(() => report(!!(db && db._connected)), 1000);
+
+// Page islands: each registers handlers for its own `kind`s.
+const handlers = {};
+const on = (kind, fn) => { handlers[kind] = fn; };
+const emit = (value) => send('fromJs', value);
+islands.forEach((register) => register(on, emit));
+sub('js', (msg) => {
+  const h = msg && handlers[msg.kind];
+  if (h) { try { h(msg); } catch (err) { console.error('island', msg.kind, err); } }
+  else console.warn('no island handler for', msg && msg.kind);
+});
 
 window.NunSolarApp = app;

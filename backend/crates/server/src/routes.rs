@@ -77,6 +77,14 @@ pub fn api<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/onboarding/{provider}/scan", post(onboarding_scan))
         .route("/api/onboarding/{provider}/devices", post(onboarding_add))
         .route("/api/demo/reset", post(demo_reset))
+        .merge(crate::routes_energy::router())
+        .merge(crate::routes_dashboard::router())
+        .merge(crate::routes_devices_extra::router())
+        .merge(crate::routes_settings_extra::router())
+        .merge(crate::routes_library::router())
+        .merge(crate::routes_cameras::router())
+        .merge(crate::routes_cast::router())
+        .merge(crate::routes_assistant::router())
 }
 
 // ── System ───────────────────────────────────────────────────────────────

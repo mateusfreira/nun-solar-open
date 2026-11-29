@@ -122,6 +122,12 @@ impl Store {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// Direct access for feature modules that own their tables
+    /// (create them with `CREATE TABLE IF NOT EXISTS` on first use).
+    pub fn with_conn<R>(&self, f: impl FnOnce(&Connection) -> R) -> R {
+        f(&self.c())
+    }
+
     pub fn application_id(&self) -> Result<i64> {
         Ok(self.c().query_row("PRAGMA application_id", [], |r| r.get(0))?)
     }

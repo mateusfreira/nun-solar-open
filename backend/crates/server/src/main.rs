@@ -7,6 +7,14 @@ mod connectors;
 mod demo;
 mod onboarding;
 mod routes;
+mod routes_energy;
+mod routes_dashboard;
+mod routes_devices_extra;
+mod routes_settings_extra;
+mod routes_library;
+mod routes_cameras;
+mod routes_cast;
+mod routes_assistant;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

@@ -30,3 +30,10 @@ nunsolar-store = { path = "crates/store" }
 nunsolar-live = { path = "crates/live" }
 nunsolar-rules = { path = "crates/rules" }
 nunsolar-demo = { path = "crates/demo" }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.dev.package."*"]
+debug = 0

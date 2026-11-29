@@ -1,7 +1,7 @@
 // Builds the frontend into dist/: Elm (optimized) + the small JS bridge
 // (NunDB live updates, theme, title) + the stylesheets + index.html / tv.html.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import * as esbuild from 'esbuild';
 
@@ -27,6 +27,7 @@ const css = [
   'global.css', 'mobile-energy.css', 'mobile-planning.css', 'mobile-admin.css',
   'energy-flow-page.css', 'flow-scene.css', 'central.css', 'scene-planner.css',
   'onboarding.css', 'library.css', 'tv-cast.css', 'tv.css', 'freira.css', 'open.css',
+  ...readdirSync('styles').filter((f) => f.startsWith('open-')).sort(),
 ].filter((f) => existsSync(join('styles', f))).map((f) => `/* ${f} */\n` + readFileSync(join('styles', f), 'utf8')).join('\n');
 writeFileSync(join(out, 'assets/app.css'), css);
 cpSync('public', out, { recursive: true });

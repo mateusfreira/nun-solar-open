@@ -11,15 +11,19 @@ import Http
 import I18n exposing (I18n)
 import Json.Decode as D
 import Json.Encode as E
-import Pages.Events as Events
+import PageDispatch exposing (PageModel, PageMsg)
 import Ports
 import Route exposing (Tab(..))
+import Shared exposing (Effect(..), Shared)
 import Svg
 import Svg.Attributes as SA
 import Task
 import Time
 import TimeFmt
 import Url exposing (Url)
+import Widgets.CastControl as CastControl
+import Widgets.Freira as Freira
+import Widgets.Toasts as Toasts
 
 
 
@@ -28,24 +32,34 @@ import Url exposing (Url)
 
 type alias Flags =
     { kiosk : Bool
+    , isTv : Bool
     , storage : Dict String String
     , navigatorLang : String
     , locales : ( Dict String String, Dict String String )
+    , now : Int
+    , width : Int
+    , height : Int
     }
 
 
 flagsDecoder : D.Decoder Flags
 flagsDecoder =
-    D.map4 Flags
+    D.map8 Flags
         (D.oneOf [ D.field "kiosk" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "page" (D.map ((==) "tv") D.string), D.succeed False ])
         (D.oneOf [ D.field "storage" (D.dict D.string), D.succeed Dict.empty ])
         (D.oneOf [ D.field "navigatorLang" D.string, D.succeed "" ])
         (D.oneOf [ D.field "locales" I18n.decoder, D.succeed ( Dict.empty, Dict.empty ) ])
+        (D.oneOf [ D.field "now" D.int, D.succeed 0 ])
+        (D.oneOf [ D.field "width" D.int, D.succeed 1280 ])
+        (D.oneOf [ D.field "height" D.int, D.succeed 720 ])
 
 
 type alias Model =
     { key : Nav.Key
+    , url : Url
     , tab : Tab
+    , isTv : Bool
     , kiosk : Bool
     , i18n : I18n
     , theme : String
@@ -58,11 +72,18 @@ type alias Model =
     , watched : List String
     , timezone : Maybe String
     , localZone : Time.Zone
+    , now : Int
+    , width : Int
+    , height : Int
+    , storage : Dict String String
     , demoMode : Bool
     , demoSession : Bool
     , leavingDemo : Bool
     , firstRunChecked : Bool
-    , events : Events.Model
+    , page : PageModel
+    , cast : CastControl.Model
+    , freira : Freira.Model
+    , toasts : Toasts.Model
     }
 
 
@@ -78,12 +99,33 @@ main =
         }
 
 
+shared : Model -> Shared
+shared m =
+    { devices = m.devices
+    , devicesLoaded = m.devicesLoaded
+    , readings = m.readings
+    , i18n = m.i18n
+    , zone = TimeFmt.zoneFor m.timezone m.localZone
+    , timezone = m.timezone
+    , now = m.now
+    , demoMode = m.demoMode
+    , demoSession = m.demoSession
+    , connected = m.connected
+    , width = m.width
+    , height = m.height
+    , kiosk = m.kiosk
+    , theme = m.theme
+    , url = m.url
+    , storage = Dict.toList m.storage
+    }
+
+
 init : D.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
 init raw url key =
     let
         flags =
             D.decodeValue flagsDecoder raw
-                |> Result.withDefault { kiosk = False, storage = Dict.empty, navigatorLang = "", locales = ( Dict.empty, Dict.empty ) }
+                |> Result.withDefault { kiosk = False, isTv = False, storage = Dict.empty, navigatorLang = "", locales = ( Dict.empty, Dict.empty ), now = 0, width = 1280, height = 720 }
 
         i18n =
             I18n.init (Dict.get "nunsolar-locale" flags.storage) flags.navigatorLang flags.locales
@@ -91,12 +133,11 @@ init raw url key =
         tab =
             Route.fromPath url.path
 
-        ( events, eventsCmd ) =
-            Events.init
-
-        model =
+        base =
             { key = key
+            , url = url
             , tab = tab
+            , isTv = flags.isTv
             , kiosk = flags.kiosk
             , i18n = i18n
             , theme = Dict.get "nunsolar-theme" flags.storage |> Maybe.withDefault "dark"
@@ -109,14 +150,36 @@ init raw url key =
             , watched = []
             , timezone = Nothing
             , localZone = Time.utc
+            , now = flags.now
+            , width = flags.width
+            , height = flags.height
+            , storage = flags.storage
             , demoMode = False
             , demoSession = False
             , leavingDemo = False
             , firstRunChecked = False
-            , events = events
+            , page = Tuple.first (PageDispatch.initPage (shared0 flags i18n url) flags.isTv tab)
+            , cast = Tuple.first (CastControl.init (shared0 flags i18n url))
+            , freira = Tuple.first (Freira.init (shared0 flags i18n url))
+            , toasts = Tuple.first (Toasts.init (shared0 flags i18n url))
             }
+
+        s =
+            shared base
+
+        ( page, pageCmd ) =
+            PageDispatch.initPage s flags.isTv tab
+
+        ( cast, castCmd ) =
+            CastControl.init s
+
+        ( freira, freiraCmd ) =
+            Freira.init s
+
+        ( toasts, toastsCmd ) =
+            Toasts.init s
     in
-    ( model
+    ( { base | page = page, cast = cast, freira = freira, toasts = toasts }
     , Cmd.batch
         [ Api.getDevices DevicesLoaded
         , Api.getLatest LatestLoaded
@@ -124,11 +187,35 @@ init raw url key =
         , Api.getJson "/api/system/status" statusDecoder StatusLoaded
         , Api.getJson "/api/demo-session" (D.field "active" D.bool) DemoSessionLoaded
         , Task.perform GotZone Time.here
-        , Ports.setTitle (titleFor tab)
+        , Ports.setTitle (titleFor flags.isTv tab)
         , Ports.setLang (I18n.localeCode i18n.locale)
-        , Cmd.map EventsMsg eventsCmd
+        , Cmd.map PageMsg pageCmd
+        , Cmd.map CastMsg castCmd
+        , Cmd.map FreiraMsg freiraCmd
+        , Cmd.map ToastsMsg toastsCmd
         ]
     )
+
+
+shared0 : Flags -> I18n -> Url -> Shared
+shared0 flags i18n url =
+    { devices = []
+    , devicesLoaded = False
+    , readings = Dict.empty
+    , i18n = i18n
+    , zone = Time.utc
+    , timezone = Nothing
+    , now = flags.now
+    , demoMode = False
+    , demoSession = False
+    , connected = False
+    , width = flags.width
+    , height = flags.height
+    , kiosk = flags.kiosk
+    , theme = "dark"
+    , url = url
+    , storage = Dict.toList flags.storage
+    }
 
 
 statusDecoder : D.Decoder ( Maybe String, Bool )
@@ -179,14 +266,29 @@ labelFor tab =
         navGroups |> List.concatMap Tuple.second |> List.filter (\i -> i.tab == tab) |> List.head |> Maybe.map .label
 
 
-titleFor : Tab -> String
-titleFor tab =
-    case labelFor tab of
-        Just l ->
-            l ++ " · NunSolar"
+titleFor : Bool -> Tab -> String
+titleFor isTv tab =
+    if isTv then
+        "NunSolar TV"
 
-        Nothing ->
-            "NunSolar - Solar Dashboard"
+    else
+        case labelFor tab of
+            Just l ->
+                l ++ " · NunSolar"
+
+            Nothing ->
+                "NunSolar - Solar Dashboard"
+
+
+{-| Pages the Cast control does not send as themselves (it offers the TV dashboard instead).
+-}
+castablePage : Tab -> Maybe String
+castablePage tab =
+    if List.member tab [ EnergyFlow, TvCast, AddDevice, GettingStarted ] then
+        Nothing
+
+    else
+        Just (Route.toPath tab)
 
 
 isUserDevice : Device -> Bool
@@ -215,9 +317,14 @@ type Msg
     | LiveStatus Bool
     | LiveMessage D.Value
     | PollTick Time.Posix
+    | ClockTick Time.Posix
     | GotZone Time.Zone
+    | Viewport ( Int, Int )
     | Ignored (Result Http.Error ())
-    | EventsMsg Events.Msg
+    | PageMsg PageMsg
+    | CastMsg CastControl.Msg
+    | FreiraMsg Freira.Msg
+    | ToastsMsg Toasts.Msg
 
 
 sanitizeKey : String -> String
@@ -243,8 +350,6 @@ readingKeys model =
             []
 
 
-{-| Watch the reading key of every device not watched yet.
--}
 watchNew : Model -> ( Model, Cmd Msg )
 watchNew model =
     let
@@ -258,46 +363,106 @@ watchNew model =
         ( { model | watched = model.watched ++ fresh }, Ports.liveWatch fresh )
 
 
+{-| Switch to a tab: its page starts fresh, like opening it in the original.
+-}
+enterTab : Tab -> Model -> ( Model, Cmd Msg )
+enterTab tab model =
+    let
+        m =
+            { model | tab = tab }
+
+        ( page, cmd ) =
+            PageDispatch.initPage (shared m) model.isTv tab
+    in
+    ( { m | page = page }, Cmd.batch [ Cmd.map PageMsg cmd, Ports.setTitle (titleFor model.isTv tab) ] )
+
+
 goTo : Tab -> Model -> ( Model, Cmd Msg )
 goTo tab model =
     let
         ( entered, cmd ) =
-            enterTab tab { model | tab = tab }
+            enterTab tab model
     in
     ( entered
     , Cmd.batch
-        [ if Route.toPath tab /= Route.toPath model.tab then
+        [ if Route.toPath tab /= model.url.path then
             Nav.pushUrl model.key (Route.toPath tab)
 
           else
             Cmd.none
-        , Ports.setTitle (titleFor tab)
         , cmd
         ]
     )
 
 
-{-| Data a page loads each time it is opened.
--}
-enterTab : Tab -> Model -> ( Model, Cmd Msg )
-enterTab tab model =
-    case tab of
-        Events ->
+applyEffects : List Effect -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+applyEffects effects start =
+    List.foldl
+        (\eff ( m, cmd ) ->
             let
-                ( e, c ) =
-                    Events.init
+                ( m2, c2 ) =
+                    applyEffect eff m
             in
-            ( { model | events = e }, Cmd.map EventsMsg c )
+            ( m2, Cmd.batch [ cmd, c2 ] )
+        )
+        start
+        effects
 
-        _ ->
-            ( model, Cmd.none )
+
+applyEffect : Effect -> Model -> ( Model, Cmd Msg )
+applyEffect eff model =
+    case eff of
+        NavigateTo path ->
+            ( model, Nav.pushUrl model.key path )
+
+        ReplaceUrl path ->
+            ( model, Nav.replaceUrl model.key path )
+
+        LoadUrl path ->
+            ( model, Nav.load path )
+
+        ReloadDevices ->
+            ( model, Api.getDevices DevicesLoaded )
+
+        ReloadReadings ->
+            ( model, Api.getLatest LatestLoaded )
+
+        Shared.Toast level message ->
+            let
+                ( toasts, cmd ) =
+                    Toasts.push level message model.toasts
+            in
+            ( { model | toasts = toasts }, Cmd.map ToastsMsg cmd )
+
+        StorageSet k v ->
+            ( { model
+                | storage =
+                    case v of
+                        Just x ->
+                            Dict.insert k x model.storage
+
+                        Nothing ->
+                            Dict.remove k model.storage
+              }
+            , Ports.storageSet ( k, v )
+            )
+
+        SetDemoSession active ->
+            ( { model | demoSession = active }, Cmd.none )
+
+        Shared.SetTheme t ->
+            ( { model | theme = t }, Ports.setTheme t )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         LinkClicked (Browser.Internal url) ->
-            goTo (Route.fromPath url.path) model
+            if String.startsWith "/api/" url.path || url.path == "/tv" || String.endsWith ".html" url.path then
+                ( model, Nav.load (Url.toString url) )
+
+            else
+                ( model, Nav.pushUrl model.key (Url.toString url) )
 
         LinkClicked (Browser.External href) ->
             ( model, Nav.load href )
@@ -306,16 +471,15 @@ update msg model =
             let
                 tab =
                     Route.fromPath url.path
+
+                m =
+                    { model | url = url }
             in
-            if tab == model.tab then
-                ( model, Cmd.none )
+            if tab == model.tab && url.path == model.url.path then
+                ( m, Cmd.none )
 
             else
-                let
-                    ( entered, cmd ) =
-                        enterTab tab { model | tab = tab }
-                in
-                ( entered, Cmd.batch [ Ports.setTitle (titleFor tab), cmd ] )
+                enterTab tab m
 
         Navigate tab ->
             goTo tab model
@@ -327,7 +491,7 @@ update msg model =
             ( { model | theme = t }, Ports.setTheme t )
 
         SetLocale l ->
-            ( { model | i18n = I18n.setLocale l model.i18n }
+            ( { model | i18n = I18n.setLocale l model.i18n, storage = Dict.insert "nunsolar-locale" (I18n.localeCode l) model.storage }
             , Cmd.batch
                 [ Ports.storageSet ( "nunsolar-locale", Just (I18n.localeCode l) )
                 , Ports.setLang (I18n.localeCode l)
@@ -342,18 +506,17 @@ update msg model =
 
                 -- A new installation (nothing added yet) opens on Getting started, decided once.
                 ( m2, firstRunCmd ) =
-                    if not model.firstRunChecked then
+                    if not model.firstRunChecked && not model.isTv then
                         let
-                            onHome =
-                                model.tab == EnergyFlow || model.tab == Dashboard
-
                             checked =
                                 { m1 | firstRunChecked = True }
                         in
-                        if onHome && List.isEmpty (List.filter isUserDevice devices) then
-                            ( { checked | tab = GettingStarted }
-                            , Cmd.batch [ Nav.replaceUrl model.key (Route.toPath GettingStarted), Ports.setTitle (titleFor GettingStarted) ]
-                            )
+                        if (model.tab == EnergyFlow || model.tab == Dashboard) && List.isEmpty (List.filter isUserDevice devices) then
+                            let
+                                ( entered, cmd ) =
+                                    enterTab GettingStarted checked
+                            in
+                            ( entered, Cmd.batch [ Nav.replaceUrl model.key (Route.toPath GettingStarted), cmd ] )
 
                         else
                             ( checked, Cmd.none )
@@ -416,7 +579,6 @@ update msg model =
             )
 
         LeftDemo _ ->
-            -- A full reload: every page forgets the simulated home.
             ( model, Nav.load (Route.toPath GettingStarted) )
 
         LiveStatus c ->
@@ -428,14 +590,45 @@ update msg model =
         PollTick _ ->
             ( model, Cmd.batch [ Api.getLatest LatestLoaded, Api.getDevices DevicesLoaded ] )
 
+        ClockTick p ->
+            ( { model | now = Time.posixToMillis p }, Cmd.none )
+
         GotZone z ->
             ( { model | localZone = z }, Cmd.none )
+
+        Viewport ( w, h ) ->
+            ( { model | width = w, height = h }, Cmd.none )
 
         Ignored _ ->
             ( model, Cmd.none )
 
-        EventsMsg m ->
-            ( { model | events = Events.update m model.events }, Cmd.none )
+        PageMsg pm ->
+            let
+                ( page, cmd, effects ) =
+                    PageDispatch.updatePage (shared model) pm model.page
+            in
+            applyEffects effects ( { model | page = page }, Cmd.map PageMsg cmd )
+
+        CastMsg cm ->
+            let
+                ( cast, cmd, effects ) =
+                    CastControl.update (shared model) cm model.cast
+            in
+            applyEffects effects ( { model | cast = cast }, Cmd.map CastMsg cmd )
+
+        FreiraMsg fm ->
+            let
+                ( freira, cmd, effects ) =
+                    Freira.update (shared model) fm model.freira
+            in
+            applyEffects effects ( { model | freira = freira }, Cmd.map FreiraMsg cmd )
+
+        ToastsMsg tm ->
+            let
+                ( toasts, cmd, effects ) =
+                    Toasts.update (shared model) tm model.toasts
+            in
+            applyEffects effects ( { model | toasts = toasts }, Cmd.map ToastsMsg cmd )
 
 
 liveMessage : D.Value -> Model -> ( Model, Cmd Msg )
@@ -454,9 +647,26 @@ liveMessage raw model =
         ( model, Api.getDevices DevicesLoaded )
 
     else if key == prefix ++ "events.last" then
-        case D.decodeValue Events.eventDecoder value of
+        case D.decodeValue Shared.eventDecoder value of
             Ok e ->
-                ( { model | events = Events.pushLive e model.events }, Cmd.none )
+                let
+                    deliver toMsg handler ( m, cmd ) =
+                        case handler e of
+                            Just x ->
+                                let
+                                    ( m2, c2 ) =
+                                        update (toMsg x) m
+                                in
+                                ( m2, Cmd.batch [ cmd, c2 ] )
+
+                            Nothing ->
+                                ( m, cmd )
+                in
+                ( model, Cmd.none )
+                    |> deliver PageMsg (\ev -> PageDispatch.eventPage ev model.page)
+                    |> deliver CastMsg CastControl.onEvent
+                    |> deliver FreiraMsg Freira.onEvent
+                    |> deliver ToastsMsg Toasts.onEvent
 
             Err _ ->
                 ( model, Cmd.none )
@@ -475,11 +685,21 @@ liveMessage raw model =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions _ =
+subscriptions model =
+    let
+        s =
+            shared model
+    in
     Sub.batch
         [ Ports.liveStatus LiveStatus
         , Ports.liveMessage LiveMessage
+        , Ports.viewport Viewport
         , Time.every 30000 PollTick
+        , Time.every 1000 ClockTick
+        , Sub.map PageMsg (PageDispatch.subsPage s model.page)
+        , Sub.map CastMsg (CastControl.subscriptions s model.cast)
+        , Sub.map FreiraMsg (Freira.subscriptions s model.freira)
+        , Sub.map ToastsMsg (Toasts.subscriptions s model.toasts)
         ]
 
 
@@ -515,26 +735,49 @@ brandIcon =
 
 view : Model -> Browser.Document Msg
 view model =
-    { title = titleFor model.tab
+    let
+        s =
+            shared model
+    in
+    { title = titleFor model.isTv model.tab
     , body =
-        [ div [ classList [ ( "app-layout", True ), ( "app-layout--kiosk", model.kiosk ) ] ]
-            ((if model.kiosk then
-                []
+        if model.isTv then
+            [ Html.map PageMsg (PageDispatch.viewPage s model.page) ]
 
-              else
-                [ sidebar model ]
-             )
-                ++ [ main_
-                        [ classList
-                            [ ( "main-content", True )
-                            , ( "main-content--wide", List.member model.tab [ EnergyFlow, Central, DeviceMap ] )
+        else
+            [ div ([ classList [ ( "app-layout", True ), ( "app-layout--kiosk", model.kiosk ) ] ] ++ (if model.kiosk then [ attribute "data-kiosk" "true" ] else []))
+                ((if model.kiosk then
+                    []
+
+                  else
+                    [ sidebar model ]
+                 )
+                    ++ [ main_
+                            [ classList
+                                [ ( "main-content", True )
+                                , ( "main-content--wide", List.member model.tab [ EnergyFlow, Central, DeviceMap ] )
+                                ]
                             ]
-                        ]
-                        [ page model ]
-                   ]
-            )
-        ]
+                            [ Html.map PageMsg (PageDispatch.viewPage s model.page) ]
+                       , if model.kiosk then
+                            text ""
+
+                         else
+                            Html.map FreiraMsg (Freira.view s { page = castablePage model.tab, pageLabel = labelFor model.tab |> Maybe.withDefault "", collapsed = model.collapsed } model.freira)
+                       , Html.map ToastsMsg (Toasts.view s { page = Nothing, pageLabel = "", collapsed = model.collapsed } model.toasts)
+                       ]
+                )
+            ]
     }
+
+
+boolAttr : Bool -> String
+boolAttr b =
+    if b then
+        "true"
+
+    else
+        "false"
 
 
 demoBadge : Model -> Html Msg
@@ -622,7 +865,12 @@ sidebar model =
                 navGroups
             )
         , div [ class "sidebar-footer" ]
-            [ localeToggle model
+            [ Html.map CastMsg
+                (CastControl.view (shared model)
+                    { page = castablePage model.tab, pageLabel = labelFor model.tab |> Maybe.withDefault "", collapsed = model.collapsed }
+                    model.cast
+                )
+            , localeToggle model
             , themeToggle model
             , div [ classList [ ( "sidebar-status", True ), ( "offline", not model.connected ) ] ]
                 (div [ classList [ ( "status-dot", True ), ( "offline", not model.connected ) ] ] []
@@ -734,35 +982,3 @@ themeToggle model =
             ]
         , button ([ onClick (SetTheme "dark"), title "Dark mode", testid "theme-btn-dark" ] ++ pill (model.theme == "dark") "#475569" 14) [ text "🌙" ]
         ]
-
-
-zone : Model -> Time.Zone
-zone model =
-    TimeFmt.zoneFor model.timezone model.localZone
-
-
-{-| Pages not ported yet show their container, so the shell can be tested.
--}
-page : Model -> Html Msg
-page model =
-    case model.tab of
-        Events ->
-            Html.map EventsMsg (Events.view (zone model) model.events)
-
-        EnergyFlow ->
-            div [ class "ef-page", testid "energy-flow-page" ] [ div [ class "loading" ] [ text "Energy Flow" ] ]
-
-        Dashboard ->
-            div [ class "efh-container", testid "efh-container" ] [ div [ class "loading" ] [ text "Dashboard" ] ]
-
-        Devices ->
-            div [ class "dm-container" ] [ div [ class "loading" ] [ text "Devices" ] ]
-
-        Rules ->
-            div [ class "rules-section" ] [ div [ class "loading" ] [ text "Automation" ] ]
-
-        Settings ->
-            div [ class "settings-page" ] [ div [ class "loading" ] [ text "Settings" ] ]
-
-        _ ->
-            div [ class "loading" ] [ text (labelFor model.tab |> Maybe.withDefault "") ]

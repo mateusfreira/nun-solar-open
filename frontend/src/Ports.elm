@@ -1,5 +1,7 @@
 port module Ports exposing
     ( confirmAnswer
+    , fromJs
+    , js
     , confirmDialog
     , liveConnect
     , liveMessage
@@ -58,3 +60,14 @@ port liveStatus : (Bool -> msg) -> Sub msg
 {-| `{key, value}` whenever a watched key changes.
 -}
 port liveMessage : (E.Value -> msg) -> Sub msg
+
+
+-- Generic bridge for page islands (js/islands/*.js): `{kind, ...}` both ways.
+-- A page sends e.g. `{kind: "camera.play", id, src}` and listens for replies
+-- whose `kind` starts with its own prefix.
+
+
+port js : E.Value -> Cmd msg
+
+
+port fromJs : (E.Value -> msg) -> Sub msg

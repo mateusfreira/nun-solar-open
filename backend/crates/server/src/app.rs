@@ -30,9 +30,25 @@ pub struct App {
     pub cfg: Config,
     pub start_time: i64,
     devices_rev: AtomicI64,
+    /// State owned by feature modules (cast, library, cameras…), one value per type.
+    pub ext: Extensions,
     /// Last on/off a rule commanded per device (suppresses re-sends while polls lag).
     last_commanded: Mutex<HashMap<String, (bool, i64)>>,
     http: reqwest::Client,
+}
+
+/// One shared value per type, created on first use.
+#[derive(Default)]
+pub struct Extensions {
+    map: Mutex<HashMap<std::any::TypeId, Arc<dyn std::any::Any + Send + Sync>>>,
+}
+
+impl Extensions {
+    pub fn get<T: Default + Send + Sync + 'static>(&self) -> Arc<T> {
+        let mut m = self.map.lock().unwrap_or_else(|p| p.into_inner());
+        let v = m.entry(std::any::TypeId::of::<T>()).or_insert_with(|| Arc::new(T::default()) as Arc<dyn std::any::Any + Send + Sync>).clone();
+        v.downcast::<T>().expect("extension type")
+    }
 }
 
 pub fn to_latest(all: &nunsolar_store::LatestAll) -> Latest {
@@ -69,6 +85,7 @@ impl App {
             cfg,
             start_time: now_ms(),
             devices_rev: AtomicI64::new(now_ms()),
+            ext: Extensions::default(),
             last_commanded: Mutex::new(HashMap::new()),
             http: reqwest::Client::builder().timeout(Duration::from_secs(20)).build().expect("http client"),
         });
