@@ -7,6 +7,22 @@
 //   tv.photo.check      {id}: HEAD /tv/background; once a new photo has fully loaded →
 //                       tv.photo {url | null}
 
+// The TV page (tv.html): its own root sizing (tv.css), and a TV has no keyboard, so language
+// and stillness come in the address (/tv?lang=pt-BR, ?motion=0). Runs before the app starts.
+if (typeof window !== 'undefined' && window.NUNSOLAR_PAGE === 'tv') {
+  document.documentElement.classList.add('tv');
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const lang = params.get('lang');
+    if (lang === 'en' || lang === 'pt-BR') localStorage.setItem('nunsolar-locale', lang);
+    if (params.get('motion') === '0') document.documentElement.classList.add('tv-still');
+    const token = params.get('token');
+    if (token) localStorage.setItem('nunsolar-token', token);
+  } catch {
+    /* storage blocked: the page still works with the defaults */
+  }
+}
+
 /**
  * Makes a photo TV-sized before it is uploaded: fitted inside maxW × maxH and re-encoded as JPEG.
  * A phone photo goes from ~5 MB to a few hundred kB, and re-encoding drops what the camera wrote
@@ -74,5 +90,29 @@ export default function register(on, emit) {
     } catch {
       /* server away: keep the photo we have */
     }
+  });
+
+  // The TV's liveness socket (/ws): "connected" only once it has stayed open for 2 s, so a
+  // server that accepts and drops every connection still counts as away.
+  let liveOpen = false;
+  on('tv.live.open', () => {
+    if (liveOpen) return;
+    liveOpen = true;
+    const connect = () => {
+      let confirm = null;
+      let sock;
+      try {
+        const token = (() => { try { return localStorage.getItem('nunsolar-token'); } catch { return null; } })();
+        sock = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws${token ? `?token=${encodeURIComponent(token)}` : ''}`);
+      } catch { setTimeout(connect, 3000); return; }
+      sock.onopen = () => { confirm = setTimeout(() => emit({ kind: 'tv.live', connected: true }), 2000); };
+      sock.onclose = () => {
+        if (confirm) clearTimeout(confirm);
+        emit({ kind: 'tv.live', connected: false });
+        setTimeout(connect, 3000);
+      };
+      sock.onerror = () => { try { sock.close(); } catch { /* closed */ } };
+    };
+    connect();
   });
 }
