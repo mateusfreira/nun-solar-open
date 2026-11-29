@@ -460,6 +460,7 @@
   "onboarding.gs.demo.error": "Não foi possível iniciar a demonstração. Tente de novo em instantes.",
   "onboarding.gs.demo.exit": "Sair da demonstração",
   "onboarding.gs.demo.exitShort": "Sair",
+  "onboarding.gs.demo.recommended": "Comece por aqui · sem configurar nada",
   "onboarding.gs.demo.restart": "Recomeçar com a casa vazia",
   "onboarding.gs.demo.safe": "Só este navegador vê. Seus dispositivos e configurações reais não são alterados.",
   "onboarding.gs.demo.server": "Este servidor inteiro é uma demonstração: todos os dispositivos são simulados.",

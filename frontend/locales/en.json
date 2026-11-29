@@ -460,6 +460,7 @@
   "onboarding.gs.demo.error": "The demo could not be started. Try again in a moment.",
   "onboarding.gs.demo.exit": "Exit the demo",
   "onboarding.gs.demo.exitShort": "Exit",
+  "onboarding.gs.demo.recommended": "Start here · no setup needed",
   "onboarding.gs.demo.restart": "Start over with an empty home",
   "onboarding.gs.demo.safe": "Only this browser sees it. Your real devices and settings are not changed.",
   "onboarding.gs.demo.server": "This whole server is a demo: every device is simulated.",

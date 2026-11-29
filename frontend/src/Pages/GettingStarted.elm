@@ -7,8 +7,8 @@ home separately and only this browser (demo cookie) is pointed at it.
 -}
 
 import Api
-import Html exposing (Html, button, div, h1, h2, header, p, section, text)
-import Html.Attributes exposing (attribute, class, disabled, type_)
+import Html exposing (Html, button, div, h1, h2, header, p, section, span, text)
+import Html.Attributes exposing (attribute, class, classList, disabled, type_)
 import Html.Events exposing (onClick)
 import Http
 import Json.Decode as D
@@ -153,6 +153,10 @@ view shared model =
         fresh =
             deviceCount == 0
 
+        -- Nothing added yet: the demo is the easiest first step, so it leads.
+        featureDemo =
+            fresh && not inDemo
+
         busy =
             model.busy /= Nothing
 
@@ -218,7 +222,18 @@ view shared model =
                                 else
                                     [ p [ class "ob-note", testid "gs-device-count" ] [ text (Shared.tv shared "onboarding.gs.connect.count" [ ( "n", String.fromInt deviceCount ) ]) ] ]
                                )
-                            ++ [ button [ type_ "button", class "dm-btn dm-btn-primary ob-gs-cta", onClick Connect, testid "gs-connect-btn" ]
+                            ++ [ button
+                                    [ type_ "button"
+                                    , class
+                                        (if featureDemo then
+                                            "dm-btn ob-gs-cta"
+
+                                         else
+                                            "dm-btn dm-btn-primary ob-gs-cta"
+                                        )
+                                    , onClick Connect
+                                    , testid "gs-connect-btn"
+                                    ]
                                     [ text
                                         (if fresh then
                                             t "onboarding.welcome.cta"
@@ -230,7 +245,7 @@ view shared model =
                                ]
                         )
                     , section
-                        [ class
+                        ([ class
                             ("ob-gs-card is-demo "
                                 ++ (if inDemo then
                                         "is-on"
@@ -239,16 +254,42 @@ view shared model =
                                         ""
                                    )
                             )
+                        , classList [ ( "is-featured", featureDemo ) ]
                         , testid "gs-demo-card"
                         ]
-                        ([ h2 [] [ text (t "onboarding.gs.demo.title") ]
+                            ++ (if featureDemo then
+                                    [ attribute "data-featured" "true" ]
+
+                                else
+                                    []
+                               )
+                        )
+                        ((if featureDemo then
+                            [ span [ class "ob-gs-badge", testid "gs-demo-recommended" ] [ text (t "onboarding.gs.demo.recommended") ] ]
+
+                          else
+                            []
+                         )
+                            ++ [ h2 [] [ text (t "onboarding.gs.demo.title") ]
                          , p [] [ text (t "onboarding.gs.demo.body") ]
                          , p [ class "ob-note" ] [ text (t "onboarding.gs.demo.safe") ]
                          ]
                             ++ (case ( inDemo, model.session ) of
                                     ( False, Just s ) ->
                                         if s.available then
-                                            [ button [ type_ "button", class "dm-btn ob-gs-cta", disabled busy, onClick Start, testid "gs-demo-start-btn" ]
+                                            [ button
+                                                [ type_ "button"
+                                                , class
+                                                    (if featureDemo then
+                                                        "dm-btn dm-btn-primary ob-gs-cta-featured ob-gs-cta"
+
+                                                     else
+                                                        "dm-btn ob-gs-cta"
+                                                    )
+                                                , disabled busy
+                                                , onClick Start
+                                                , testid "gs-demo-start-btn"
+                                                ]
                                                 (if model.busy == Just Starting then
                                                     starting ()
 

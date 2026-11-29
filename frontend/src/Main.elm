@@ -511,7 +511,7 @@ update msg model =
                             checked =
                                 { m1 | firstRunChecked = True }
                         in
-                        if (model.tab == EnergyFlow || model.tab == Dashboard) && List.isEmpty (List.filter isUserDevice devices) then
+                        if List.member model.tab [ EnergyFlow, Dashboard, Central, DeviceMap, Planner ] && List.isEmpty (List.filter isUserDevice devices) then
                             let
                                 ( entered, cmd ) =
                                     enterTab GettingStarted checked
