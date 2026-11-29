@@ -131,11 +131,7 @@ pub async fn ecoflow_set_quota(app: &App, device_id: &str, cfg: &Value) -> anyho
 
 /// Readings computed from an incoming batch: the battery_bank estimate from
 /// the batteries in the bank that report (the original's BankEstimatorService).
-/// Not in demo mode, where the simulated home reports its banks itself.
 pub fn derived_batches(app: &App, batch: &nunsolar_core::ReadingBatch) -> Vec<nunsolar_core::ReadingBatch> {
-    if app.is_demo() {
-        return vec![];
-    }
     let est = app.ext.get::<std::sync::Mutex<nunsolar_jbd::bank::BankEstimator>>();
     let mut est = est.lock().unwrap_or_else(|p| p.into_inner());
     est.handle(batch, now_ms(), &|| app.store.devices().unwrap_or_default())

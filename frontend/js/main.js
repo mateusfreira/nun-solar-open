@@ -10,6 +10,20 @@ const store = {
   set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private mode */ } },
 };
 
+// When the demo ends on the server, any /api answer says so: go back to the real home.
+let leavingDemo = false;
+const origOpen = XMLHttpRequest.prototype.open;
+XMLHttpRequest.prototype.open = function (...args) {
+  this.addEventListener('load', () => {
+    if (leavingDemo || this.status < 400) return;
+    try {
+      const body = JSON.parse(this.responseText);
+      if (body && body.code === 'demo_ended') { leavingDemo = true; window.location.assign('/'); }
+    } catch { /* not JSON */ }
+  });
+  return origOpen.apply(this, args);
+};
+
 const params = new URLSearchParams(location.search);
 const kiosk = params.get('kiosk') === '1';
 if (kiosk) document.documentElement.classList.add('kiosk');
