@@ -93,6 +93,52 @@ Todo valor tem um padrão. Defina-os como variáveis de ambiente ou num arquivo 
 - **Câmeras:** Intelbras / qualquer câmera ONVIF (via go2rtc), câmeras Google Nest.
 - **Mais:** impressoras 3D Bambu Lab, carros BYD (por uma ponte no celular), impressoras de etiqueta Bluetooth.
 
+## Como os coletores funcionam
+
+Cada aparelho ganha o seu **coletor**: uma pequena tarefa em segundo plano que lê aquele aparelho e transforma o que ele informa num lote de leituras. Alguns coletores consultam em intervalos, outros mantêm uma conexão aberta e recebem avisos; os dois mandam os lotes do mesmo jeito.
+
+```text
+  Seus aparelhos e nuvens
+  (inversor, EcoFlow, SRNE, Tuya, BMS, câmeras…)
+        │  consulta em intervalos (HTTP, Modbus, protocolos de rede local)
+        │  ou recebe avisos (MQTT, eventos ONVIF, Pub/Sub)
+        ▼
+ ┌──────────────────────────────┐   uma tarefa por aparelho; se falhar, é
+ │  Coletor  (um por aparelho)  │   reiniciada com espera crescente (30 s → 10 min),
+ │  crates/collectors/<marca>   │   e o status mostra o motivo (Primeiros passos,
+ └──────────────┬───────────────┘   /api/system/status)
+                │ ReadingBatch { deviceId, timestamp,
+                │                readings: [ {metricName, value, unit} ] }
+                ▼
+ ┌──────────────────────────────┐
+ │  Entrada (App::on_reading)   │
+ │  1. confere o lote           │
+ │  2. guarda ─────────────────────────►  SQLite  (histórico, gráficos, regras)
+ │  3. publica ────────────────────────►  NunDB   chave  nunsolar.readings.<deviceId>
+ │  4. marca "visto por último" │                     │
+ │  5. leituras derivadas       │                     │ acompanhada com um
+ │     (ex.: estimativa do      │                     │ usuário só de leitura
+ │      banco de baterias) → 1  │                     ▼
+ └──────────────────────────────┘          Navegador (Elm): as páginas mudam ao vivo
+                                            (+ uma consulta a cada 30 s, por garantia)
+
+ ┌──────────────────────────────┐
+ │  Motor de regras (a cada 5 s)│   lê os valores mais recentes do SQLite,
+ │  QUANDO … FAÇA …             │   decide quais regras disparam (intervalos,
+ └──────────────┬───────────────┘   conflitos) e executa as ações
+                │
+                ├──► comando ──► conector ──► seu aparelho (ex.: ligar uma tomada)
+                ├──► Telegram / webhook
+                └──► evento ──► SQLite + NunDB  nunsolar.events.last ──► página Eventos
+
+ Os botões do painel fazem o mesmo caminho: navegador → /api/devices/<id>/command → conector → aparelho.
+```
+
+- **Ao adicionar um aparelho** (Primeiros passos ou Aparelhos) o coletor dele começa na hora. Editar ou apagar o aparelho reinicia ou para o coletor.
+- **Modo demonstração:** todo coletor é simulado e lê da casa simulada, então nada real é contactado.
+- **Modo só leitura** (`NUNSOLAR_READ_ONLY=1`): nenhum coletor, regra ou comando roda.
+- **Novas marcas:** uma marca nova é um crate em `backend/crates/collectors/`, ligado em `backend/crates/server/src/connectors.rs`.
+
 ## Desenvolvimento
 
 ```sh

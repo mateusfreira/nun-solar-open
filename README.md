@@ -93,6 +93,52 @@ Every value has a default. Set them as environment variables, or in a `nunsolar.
 - **Cameras:** Intelbras / any ONVIF camera (through go2rtc), Google Nest cameras.
 - **More:** Bambu Lab printers, BYD cars (through a phone bridge), Bluetooth label printers.
 
+## How collectors work
+
+Each device gets its own **collector**: a small background task that reads that one device and turns what it reports into a batch of readings. Some collectors poll on an interval, some keep a connection open and receive pushes; both send batches the same way.
+
+```text
+  Your devices and clouds
+  (inverter, EcoFlow, SRNE, Tuya, BMS, cameras…)
+        │  poll on an interval (HTTP, Modbus, LAN protocols)
+        │  or push (MQTT, ONVIF events, Pub/Sub)
+        ▼
+ ┌──────────────────────────────┐   one task per device; if it fails it is
+ │  Collector  (one per device) │   restarted with a growing wait (30 s → 10 min),
+ │  crates/collectors/<brand>   │   and its status shows why (Getting started,
+ └──────────────┬───────────────┘   /api/system/status)
+                │ ReadingBatch { deviceId, timestamp,
+                │                readings: [ {metricName, value, unit} ] }
+                ▼
+ ┌──────────────────────────────┐
+ │  Ingest  (App::on_reading)   │
+ │  1. check the batch          │
+ │  2. store it ───────────────────────►  SQLite  (history, charts, rules)
+ │  3. publish it ─────────────────────►  NunDB   key  nunsolar.readings.<deviceId>
+ │  4. mark device "last seen"  │                     │
+ │  5. derived readings         │                     │ watched with a
+ │     (e.g. battery bank       │                     │ read-only user
+ │      estimate) → back to 1   │                     ▼
+ └──────────────────────────────┘            Browser (Elm): pages update live
+                                              (+ a 30 s poll as a safety net)
+
+ ┌──────────────────────────────┐
+ │  Rule engine (every 5 s)     │   reads the latest values from SQLite,
+ │  WHEN … DO …                 │   decides which rules fire (cooldowns,
+ └──────────────┬───────────────┘   conflicts), runs their actions
+                │
+                ├──► device command ──► connector ──► your device (e.g. switch a plug)
+                ├──► Telegram / webhook
+                └──► event ──► SQLite + NunDB  nunsolar.events.last ──► Events page
+
+ Dashboard buttons take the same path: browser → /api/devices/<id>/command → connector → device.
+```
+
+- **Adding a device** (Getting started or Devices) starts its collector right away. Editing or deleting it restarts or stops the collector.
+- **Demo mode:** every collector is a simulated one reading from the simulated home, so nothing real is contacted.
+- **Read-only mode** (`NUNSOLAR_READ_ONLY=1`): no collector, rule engine or command runs.
+- **New brands:** a new brand is one crate under `backend/crates/collectors/`, wired in `backend/crates/server/src/connectors.rs`.
+
 ## Development
 
 ```sh
