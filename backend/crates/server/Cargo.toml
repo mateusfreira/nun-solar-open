@@ -28,3 +28,14 @@ futures-util.workspace = true
 rand.workspace = true
 chrono.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+nunsolar-collector-common.workspace = true
+nunsolar-felicity = { path = "../collectors/felicity" }
+nunsolar-tuya = { path = "../collectors/tuya" }
+nunsolar-ecoflow = { path = "../collectors/ecoflow" }
+nunsolar-srne = { path = "../collectors/srne" }
+nunsolar-jbd = { path = "../collectors/jbd" }
+nunsolar-onvif = { path = "../collectors/onvif" }
+nunsolar-nest = { path = "../collectors/nest" }
+nunsolar-bambu = { path = "../collectors/bambu" }
+nunsolar-tcl = { path = "../collectors/tcl" }
+nunsolar-byd = { path = "../collectors/byd" }
