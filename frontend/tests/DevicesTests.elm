@@ -1,0 +1,133 @@
+module DevicesTests exposing (suite)
+
+import Api exposing (Device)
+import Dict
+import Expect
+import Json.Decode as D
+import Json.Encode as E
+import Pages.Devices.Form as Form
+import Pages.Devices.Panels as Panels
+import Test exposing (Test, describe, test)
+import Ui.DeviceActions as DA
+
+
+reads : List ( String, Float ) -> DA.Reads
+reads l =
+    l |> List.map (\( k, v ) -> ( k, { value = v, unit = Nothing, timestamp = 1000 } )) |> Dict.fromList
+
+
+statusText : String -> List ( String, Float ) -> String
+statusText kind r =
+    (DA.deviceStatus kind (reads r) 2000 Nothing).text
+
+
+device : String -> E.Value -> E.Value -> Device
+device kind conn meta =
+    { id = "d1", name = "D", kind = kind, connectionInfo = conn, enabled = True, lastSeen = Nothing, metadata = meta }
+
+
+encode : E.Value -> String
+encode =
+    E.encode 0
+
+
+suite : Test
+suite =
+    describe "devices"
+        [ describe "device status"
+            [ test "battery read through its BMS" <| \_ -> statusText "jbd_bms" [ ( "battery_soc", 82 ), ( "battery_voltage", 13.31 ), ( "battery_current", -4.2 ) ] |> Expect.equal "82% · 13.31 V · 4.2 A out"
+            , test "the bank is an estimate" <| \_ -> statusText "battery_bank" [ ( "battery_soc", 79 ), ( "battery_voltage", 26.67 ), ( "battery_current", 0.1 ) ] |> Expect.equal "≈79% · 26.67 V"
+            , test "printer progress" <|
+                \_ ->
+                    statusText "bambu_printer" [ ( "printer_online", 1 ), ( "printer_state", 1 ), ( "print_progress", 45 ), ( "print_remaining_min", 80 ), ( "print_layer", 120 ), ( "print_total_layers", 300 ) ]
+                        |> Expect.equal "Printing 45% · 1 h 20 left · layer 120/300"
+            , test "server on battery" <| \_ -> statusText "server" [ ( "battery_level", 74 ), ( "on_ac", 0 ), ( "charging", 0 ) ] |> Expect.equal "Battery 74% · ON BATTERY"
+            , test "AC off shows the room" <| \_ -> statusText "tcl_ac" [ ( "ac_power", 0 ), ( "ac_room_temp", 27 ) ] |> Expect.equal "Off · room 27°C"
+            , test "camera with eggs" <| \_ -> statusText "intelbras_camera" [ ( "camera_online", 1 ), ( "egg_count", 4 ) ] |> Expect.equal "Online · 4 eggs"
+            , test "SRNE load and PV" <| \_ -> statusText "srne_controller" [ ( "load_state", 1 ), ( "pv_power", 120 ) ] |> Expect.equal "Load on · PV 120 W"
+            , test "stale readings are no data" <| \_ -> (DA.deviceStatus "tuya_plug" (reads [ ( "switch_state", 1 ) ]) (1000 + 46 * 60000) Nothing).text |> Expect.equal "No data"
+            , test "watts" <| \_ -> ( DA.formatWatts 1500, DA.formatWatts 42.4 ) |> Expect.equal ( "1.5 kW", "42 W" )
+            ]
+        , describe "actions and icons"
+            [ test "plug toggles switch_1" <| \_ -> DA.deviceToggle "tuya_plug" (reads [ ( "switch_state", 1 ) ]) |> Maybe.andThen .isOn |> Expect.equal (Just True)
+            , test "sensor has no switch" <| \_ -> DA.deviceToggle "tuya_switch" (reads [ ( "water_level", 3 ) ]) |> Expect.equal Nothing
+            , test "AC temperature buttons" <| \_ -> DA.deviceActions "tcl_ac" (reads [ ( "ac_set_temp", 24 ) ]) |> List.map .label |> Expect.equal [ "− 23°", "+ 25°" ]
+            , test "a camera called anything is a camera" <| \_ -> DA.deviceIcon "Galinheiro" "intelbras_camera" |> Expect.equal "📷"
+            , test "generic types go by name" <| \_ -> ( DA.deviceIcon "Starlink" "tuya_plug", DA.deviceIcon "Nível de Água" "tuya_sensor", DA.deviceIcon "Thing" "tuya_plug" ) |> Expect.equal ( "📶", "💧", "🔌" )
+            , test "per-inverter metric labels" <| \_ -> ( DA.metricLabel "inverter_temperature_2", DA.prettyMetric "inverter_temperature_2", DA.prettyMetric "tuya_mini_set" ) |> Expect.equal ( "Inverter Temp (C) — inverter 2", "Inverter Temp — inverter 2", "mini set" )
+            ]
+        , describe "manual form"
+            [ test "SRNE connection info is trimmed" <|
+                \_ ->
+                    Form.empty
+                        |> Form.set "type" "srne_controller"
+                        |> Form.set "srne_username" " me@example.com "
+                        |> Form.set "srne_password" "secret"
+                        |> Form.set "srne_clientId" "WIFI-874D4E14"
+                        |> Form.buildConnectionInfo
+                        |> encode
+                        |> Expect.equal "{\"type\":\"srne_cloud\",\"username\":\"me@example.com\",\"password\":\"secret\",\"clientId\":\"WIFI-874D4E14\"}"
+            , test "JBD address is normalised and checked" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> Form.isJbdAddress "a5-c2-37-18-90-a6" |> Expect.equal True
+                        , \_ -> Form.isJbdAddress "battery in the shed" |> Expect.equal False
+                        , \_ ->
+                            Form.empty
+                                |> Form.set "type" "jbd_bms"
+                                |> Form.set "jbd_address" "a5-c2-37-18-90-a6"
+                                |> Form.buildConnectionInfo
+                                |> encode
+                                |> Expect.equal "{\"type\":\"jbd_ble\",\"address\":\"A5:C2:37:18:90:A6\"}"
+                        ]
+                        ()
+            , test "a new printer needs its access code; an edit keeps the stored one" <|
+                \_ ->
+                    let
+                        f =
+                            Form.empty |> Form.set "name" "P2S" |> Form.set "type" "bambu_printer" |> Form.set "bambu_host" "h" |> Form.set "bambu_serial" "s"
+                    in
+                    ( Form.validate True "x" f, Form.validate False "x" f, Form.buildConnectionInfo f |> encode )
+                        |> Expect.equal ( Just "LAN access code is required", Nothing, "{\"type\":\"bambu_lan\",\"host\":\"h\",\"serial\":\"S\"}" )
+            , test "server lists split on commas and spaces" <| \_ -> Form.splitList "100.1.1.1, 192.168.86.0/24  10.0.0.1" |> Expect.equal [ "100.1.1.1", "192.168.86.0/24", "10.0.0.1" ]
+            , test "a server gets the id its reports use" <|
+                \_ ->
+                    Form.empty
+                        |> Form.set "name" "pi"
+                        |> Form.set "type" "server"
+                        |> Form.set "server_host" " pi-server "
+                        |> Form.payload True E.null
+                        |> D.decodeValue (D.field "id" D.string)
+                        |> Expect.equal (Ok "server-pi-server")
+            , test "preset fills the voltage map and the metadata keeps other keys" <|
+                \_ ->
+                    let
+                        f =
+                            Form.applyPreset "unipower-uplfp48-100-3u" { empty_ | roleBattery = True }
+
+                        empty_ =
+                            Form.empty
+
+                        meta =
+                            Form.metadataPayload (E.object [ ( "floorPlan", E.int 1 ), ( "role", E.string "x" ) ]) f
+                    in
+                    ( List.length f.vsoc
+                    , D.decodeValue (D.map3 (\a b c -> ( a, b, c )) (D.field "floorPlan" D.int) (D.field "batteryPresetId" D.string) (D.at [ "voltageSocMap" ] (D.index 3 (D.field "voltage" D.float)))) meta
+                    )
+                        |> Expect.equal ( 11, Ok ( 1, "unipower-uplfp48-100-3u", 48.45 ) )
+            , test "without the battery role the role keys are dropped, the bank layout kept" <|
+                \_ ->
+                    Form.metadataPayload (E.object [ ( "bank", E.int 7 ), ( "role", E.string "battery" ) ]) Form.empty
+                        |> encode
+                        |> Expect.equal "{\"bank\":7}"
+            , test "editing reads the form back from the device" <|
+                \_ ->
+                    let
+                        f =
+                            Form.fromDevice (device "tuya_plug" (E.object [ ( "type", E.string "tuya_local" ), ( "deviceId", E.string "bf1" ), ( "port", E.int 7001 ) ]) E.null)
+                    in
+                    ( Form.get "tuya_mode" f, Form.get "tuya_port" f, Form.get "tuya_protocolVersion" f ) |> Expect.equal ( "tuya_local", "7001", "3.3" )
+            , test "parseInt semantics" <| \_ -> ( Form.jsParseInt "12abc", Form.jsParseInt "x", Form.jsParseFloat "51.2" ) |> Expect.equal ( Just 12, Nothing, Just 51.2 )
+            ]
+        , test "ISO times from the server" <| \_ -> Panels.isoToMillis "2026-11-04T00:00:00.000Z" |> Expect.equal (Just 1793750400000)
+        ]

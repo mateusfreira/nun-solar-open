@@ -579,7 +579,7 @@ update msg model =
             )
 
         LeftDemo _ ->
-            ( model, Nav.load (Route.toPath GettingStarted) )
+            ( model, Nav.load "/" )
 
         LiveStatus c ->
             ( { model | connected = c }, Cmd.none )
