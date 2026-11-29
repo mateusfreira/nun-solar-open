@@ -72,6 +72,52 @@ impl FelicityCharts {
     }
 }
 
+/// The FSolar cloud client of the Felicity connector, as a chart source.
+struct CloudCharts(nunsolar_felicity::FelicityCloudClient);
+
+impl ChartSource for CloudCharts {
+    fn chart_data<'a>(&'a self, plant_id: &'a str, date: &'a str) -> BoxFuture<'a, anyhow::Result<Value>> {
+        Box::pin(self.0.get_chart_data(plant_id, date))
+    }
+}
+
+/// No cloud access (read-only copy, or no credentials): only cached days.
+struct CacheOnly;
+
+impl ChartSource for CacheOnly {
+    fn chart_data<'a>(&'a self, _plant_id: &'a str, _date: &'a str) -> BoxFuture<'a, anyhow::Result<Value>> {
+        Box::pin(async { anyhow::bail!("not cached and the FSolar cloud is not available") })
+    }
+}
+
+/// A client for this device: the registered one, else one built from the
+/// device's FSolar credentials (as the Felicity collector does), else the cache
+/// when it holds days for this plant.
+fn chart_source(app: &App, device: &Device, plant: &str) -> Option<Arc<dyn ChartSource>> {
+    let registry = app.ext.get::<FelicityCharts>();
+    if let Some(c) = registry.get(&device.id) {
+        return Some(c);
+    }
+    if !app.cfg.server.read_only && !app.is_demo() {
+        let settings = app.store.settings().unwrap_or_default();
+        if let Ok(nunsolar_felicity::Plan::Cloud { user_name, password, token, .. }) =
+            nunsolar_felicity::plan(device, &settings, &app.timezone())
+        {
+            let client: Arc<dyn ChartSource> = Arc::new(CloudCharts(nunsolar_felicity::FelicityCloudClient::new(&user_name, &password, token)));
+            registry.register(&device.id, client.clone());
+            return Some(client);
+        }
+    }
+    let has_cache = app.store.with_conn(|c| {
+        c.query_row("SELECT 1 FROM felicity_chart_cache WHERE plant_id = ?1 LIMIT 1", [plant], |_| Ok(()))
+            .optional()
+            .ok()
+            .flatten()
+            .is_some()
+    });
+    has_cache.then(|| Arc::new(CacheOnly) as Arc<dyn ChartSource>)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelinePoint {
@@ -263,10 +309,7 @@ fn plant_of(app: &App, id: &str, what: &str) -> Result<(Device, String, Arc<dyn 
     if plant.is_empty() {
         return Err(error(400, "Plant ID not configured"));
     }
-    let client = app
-        .ext
-        .get::<FelicityCharts>()
-        .get(&device.id)
+    let client = chart_source(app, &device, &plant)
         .ok_or_else(|| error(503, "Felicity cloud client not available — collector may not be running"))?;
     Ok((device, plant, client))
 }
