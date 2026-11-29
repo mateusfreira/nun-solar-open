@@ -1,0 +1,38 @@
+# NunSolar configuration. Copy to nunsolar.toml (or point NUNSOLAR_CONFIG at
+# a file). Every value shown is the default; environment variables override
+# the file (PORT, DB_PATH, TIMEZONE, NUNSOLAR_DEMO, NUNDB_URL, NUNDB_ADMIN_PASSWORD…).
+
+[server]
+port = 3001
+bind = "0.0.0.0"
+db_path = "data/nunsolar.db"
+frontend_dir = "frontend/dist"
+timezone = "America/Sao_Paulo"
+rule_eval_interval_ms = 5000
+data_retention_days = 30
+
+# Live updates. On every start NunSolar logs in with the admin account and
+# creates (or re-checks) the database, a writer user for the server and a
+# read-only user for browsers, limited to keys starting with key_prefix.
+[nundb]
+url = "ws://127.0.0.1:3012"
+# public_url = "ws://my-host:3012"   # what browsers use, when it differs from url
+admin_user = "nun"
+admin_password = "nun-pwd"
+db = "nunsolar"
+db_token = "nunsolar-db-token"
+writer_user = "nunsolar-writer"
+writer_password = "nunsolar-writer-pwd"
+reader_user = "nunsolar-reader"
+reader_password = "nunsolar-reader-pwd"
+key_prefix = "nunsolar."
+connect_timeout_secs = 60
+
+# A simulated home instead of real devices.
+[demo]
+enabled = false
+seed_full = false
+real_clock = false
+delay_ms = 700
+first_reading_ms = 2000
+interval_ms = 5000

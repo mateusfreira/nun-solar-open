@@ -24,3 +24,7 @@ nunsolar-store.workspace = true
 nunsolar-live.workspace = true
 nunsolar-rules.workspace = true
 nunsolar-demo.workspace = true
+futures-util.workspace = true
+rand.workspace = true
+chrono.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
