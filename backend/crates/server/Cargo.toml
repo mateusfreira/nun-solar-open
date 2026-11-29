@@ -27,8 +27,19 @@ nunsolar-demo.workspace = true
 futures-util.workspace = true
 rand.workspace = true
 chrono.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+# Offgrid Library + Cameras (routes_library.rs / routes_cameras.rs)
+rusqlite.workspace = true
+regex = "1"
+fancy-regex = "0.13"
+sha2 = "0.10"
+sha1 = "0.10"
+hmac = "0.12"
+md-5 = "0.10"
+hex = "0.4"
 base64 = "0.22"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+hyper = { version = "1", features = ["http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 nunsolar-collector-common.workspace = true
 nunsolar-felicity = { path = "../collectors/felicity" }
 nunsolar-tuya = { path = "../collectors/tuya" }

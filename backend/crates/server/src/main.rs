@@ -87,6 +87,7 @@ async fn start_instance(cfg: Config, store: Store, live: Publisher) -> Arc<App> 
         }
     }
     app.start_all_collectors();
+    routes_cameras::start(&app);
     app
 }
 

@@ -1,0 +1,13 @@
+/* Offgrid Library + Cameras additions of the open build (the page styles
+   themselves are library.css / mobile-*.css, shared with the original). */
+
+/* Live players (custom elements from js/islands/cameras.js) fill their 16:9 box. */
+nunsolar-go2rtc,
+nunsolar-nest-stream {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The "Choose file" button is a label wrapping the hidden file input. */
+.lib-drop-row label.dm-btn { cursor: pointer; }
