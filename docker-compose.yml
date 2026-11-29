@@ -7,6 +7,7 @@ services:
     environment:
       NUN_USER: ${NUNDB_ADMIN_USER:-nun}
       NUN_PWD: ${NUNDB_ADMIN_PASSWORD:-nun-pwd}
+      NUN_DBS_DIR: /data
     ports:
       - "3012:3012"   # WebSocket: the browser connects here for live updates
     volumes:
