@@ -15,7 +15,7 @@ import Json.Encode as E
 import Pages.Settings.Defs as Defs exposing (Group, SettingDef)
 import Pages.Settings.ServerBattery as Battery
 import Pages.Settings.Telegram as Telegram
-import Pages.Settings.TvPhoto as TvPhoto
+import Pages.TvCast.Photo as TvPhoto
 import Ports
 import Set exposing (Set)
 import Shared exposing (Effect(..), Event, Shared, testid)
@@ -113,7 +113,7 @@ init _ =
             Battery.init
 
         ( photo, photoCmd ) =
-            TvPhoto.init
+            TvPhoto.init "settings"
     in
     ( { values = Dict.empty
       , original = Dict.empty
@@ -332,7 +332,7 @@ update shared msg model =
 
         PhotoMsg pm ->
             let
-                ( photo, cmd ) =
+                ( photo, cmd, _ ) =
                     TvPhoto.update shared pm model.photo
             in
             ( { model | photo = photo }, Cmd.map PhotoMsg cmd, [] )
@@ -355,7 +355,10 @@ onEvent _ =
 
 subscriptions : Shared -> Model -> Sub Msg
 subscriptions _ model =
-    Sub.map BatteryMsg (Battery.subscriptions model.battery)
+    Sub.batch
+        [ Sub.map BatteryMsg (Battery.subscriptions model.battery)
+        , Sub.map PhotoMsg (TvPhoto.subscriptions model.photo)
+        ]
 
 
 
@@ -439,7 +442,7 @@ groupView shared model group =
                         [ Html.map BatteryMsg (Battery.view shared.now model.battery) ]
 
                     "TV Dashboard" ->
-                        [ Html.map PhotoMsg (TvPhoto.view shared model.photo) ]
+                        [ Html.map PhotoMsg (TvPhoto.view shared { thumbnail = True } model.photo) ]
 
                     "Solar Installation" ->
                         [ geocodeBox model ]
