@@ -12,3 +12,13 @@ tokio.workspace = true
 tracing.workspace = true
 nunsolar-core.workspace = true
 nunsolar-collector-common.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+md-5.workspace = true
+aes.workspace = true
+hex.workspace = true
+rand.workspace = true
+chrono.workspace = true
+socket2 = { version = "0.6", features = ["all"] }
