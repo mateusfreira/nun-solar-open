@@ -372,7 +372,8 @@ todayEnergy zone co2Factor timeline =
 -- FORMATTING
 
 
-{-| JavaScript's `Number.prototype.toFixed`.
+{-| JavaScript's `Number.prototype.toFixed`: rounds the exact binary value
+(0.15 → "0.1", since 0.15 is stored as 0.1499…), half away from zero.
 -}
 toFixed : Int -> Float -> String
 toFixed digits x =
@@ -380,8 +381,47 @@ toFixed digits x =
         factor =
             toFloat (10 ^ digits)
 
+        ax =
+            abs x
+
+        -- exact ax * factor = p + err (Dekker's two-product)
+        p =
+            ax * factor
+
+        split a =
+            let
+                c =
+                    134217729 * a
+
+                hi =
+                    c - (c - a)
+            in
+            ( hi, a - hi )
+
+        ( ah, al ) =
+            split ax
+
+        ( bh, bl ) =
+            split factor
+
+        err =
+            ((ah * bh - p) + ah * bl + al * bh) + al * bl
+
+        lo =
+            toFloat (floor p)
+
         scaled =
-            round (abs x * factor)
+            if p - lo > 0.5 then
+                round lo + 1
+
+            else if p - lo < 0.5 then
+                round lo
+
+            else if err < 0 then
+                round lo
+
+            else
+                round lo + 1
 
         sign =
             if x < 0 && scaled /= 0 then
@@ -396,7 +436,10 @@ toFixed digits x =
         frac =
             scaled - whole * (10 ^ digits)
     in
-    if digits == 0 then
+    if isNaN x then
+        "NaN"
+
+    else if digits == 0 then
         sign ++ String.fromInt whole
 
     else

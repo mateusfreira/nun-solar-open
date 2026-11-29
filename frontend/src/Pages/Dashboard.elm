@@ -741,7 +741,15 @@ update shared msg model0 =
             ( model, model.hubId |> Maybe.map fetchToday |> Maybe.withDefault Cmd.none, [] )
 
         ShineRange id r ->
-            updateShine id (\s -> fetchShine { s | range = r }) model
+            updateShine id
+                (\s ->
+                    if s.range == r then
+                        ( s, Cmd.none )
+
+                    else
+                        fetchShine { s | range = r }
+                )
+                model
 
         ShineCustom id isFrom v ->
             updateShine id
@@ -816,7 +824,11 @@ update shared msg model0 =
             updateShine id (\s -> ( { s | hover = h }, Cmd.none )) model
 
         OverviewRange r ->
-            withOverview shared model { o | range = r, picker = Nothing }
+            if r == o.range then
+                ( model, Cmd.none, [] )
+
+            else
+                withOverview shared model { o | range = r, picker = Nothing }
 
         OverviewCustom isFrom v ->
             withOverview shared

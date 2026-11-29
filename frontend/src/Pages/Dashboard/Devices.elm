@@ -34,6 +34,7 @@ device-status / device-icons / metric-labels).
 import Api exposing (Device, Reading)
 import Dict exposing (Dict)
 import Json.Encode as E
+import Pages.Dashboard.Energy as Energy
 
 
 type alias Reads =
@@ -686,32 +687,8 @@ devicePower r =
 
 
 toFixed : Int -> Float -> String
-toFixed digits x =
-    let
-        factor =
-            toFloat (10 ^ digits)
-
-        rounded =
-            toFloat (round (abs x * factor)) / factor
-
-        sign =
-            if x < 0 && rounded /= 0 then
-                "-"
-
-            else
-                ""
-
-        whole =
-            floor rounded
-
-        frac =
-            round ((rounded - toFloat whole) * factor)
-    in
-    if digits == 0 then
-        sign ++ String.fromInt whole
-
-    else
-        sign ++ String.fromInt whole ++ "." ++ String.padLeft digits '0' (String.fromInt frac)
+toFixed =
+    Energy.toFixed
 
 
 formatWatts : Float -> String

@@ -181,7 +181,7 @@ niceStep rough correction =
 -}
 textWidth : Int -> String -> Float
 textWidth fontSize s =
-    toFloat (String.length s) * toFloat fontSize * 0.62
+    toFloat (String.length s) * toFloat fontSize * 0.58
 
 
 {-| Which category ticks to draw: first and last always, the rest only when
