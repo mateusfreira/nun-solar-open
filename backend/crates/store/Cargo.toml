@@ -1,0 +1,11 @@
+[package]
+name = "nunsolar-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+nunsolar-core.workspace = true
