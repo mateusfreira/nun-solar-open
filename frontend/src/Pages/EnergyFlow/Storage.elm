@@ -287,7 +287,7 @@ interpolateSoc voltage map =
 
         go pts =
             case pts of
-                ( lv, ls ) :: (( hv, hs ) :: _) as rest ->
+                ( lv, ls ) :: ((( hv, hs ) :: _) as rest) ->
                     if voltage >= lv && voltage <= hv then
                         ls + ((voltage - lv) / (hv - lv)) * (hs - ls)
 
