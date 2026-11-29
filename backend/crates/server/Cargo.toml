@@ -28,6 +28,9 @@ futures-util.workspace = true
 rand.workspace = true
 chrono.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# TV / Cast (routes_cast): Cast v2 over TLS to port 8009, network interfaces.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+libc = "0.2"
 regex = "1"
 rusqlite.workspace = true
 chrono-tz.workspace = true
