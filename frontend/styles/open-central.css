@@ -19,3 +19,78 @@
   font-size: 12px; color: var(--text-secondary); padding: 20px; text-align: center;
   background: var(--bg-primary); border-radius: 6px; border: 1px dashed var(--border);
 }
+
+/* The open bundle loads central.css / scene-planner.css after mobile-energy.css (the React
+   app loads them before it), so the phone rules for /central and /device-map are repeated
+   here, after both, to win the cascade the same way. Source: mobile-energy.css. */
+@media (max-width: 640px) {
+  /* ───────────────────────────── /central ───────────────────────────── */
+  .central { padding: 14px 4px 32px; }
+  .central-head { gap: 12px; margin-bottom: 14px; }
+  .central .central-title { font-size: 28px; }
+  .central .central-pill { padding: 6px 11px; font-size: 12px; }
+  .central-banner { flex-wrap: wrap; gap: 4px 12px; padding: 10px 12px; }
+  .central-banner-label { font-size: 11px; }
+  .central-grid { gap: 12px; }
+  .central-panel-pad { padding: 12px; }
+  .central-panel-head { padding: 12px; }
+  .rail-card { padding: 14px 12px; }
+  /* KPI strip: 2 per row instead of one huge tile per row */
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpi-tile { padding: 10px 12px; }
+  .kpi-label { font-size: 11px; letter-spacing: 0.08em; }
+  .kpi-value { font-size: 22px; }
+  .kpi-sub { font-size: 12px; }
+  /* hero photo: its floating labels and car card scale with the image (4–7 px text, 10 px buttons) —
+     keep the picture + flow wires; the same values are in the KPI strip and the Car panel below */
+  .scene-wrap { margin-bottom: 12px; }
+  .scene { border-radius: 14px; }
+  .scene > .scene-label:not(:first-of-type), .scene > .scene-veh { display: none; }
+  .scene .sl-brand { font-size: 13px; }
+  .scene .sl-status { font-size: 11px; }
+  .scene > .scene-label { padding: 4px 8px; border-radius: 8px; }
+  .scene > .scene-label:first-of-type { left: 10px !important; top: 10px !important; transform: none !important; }
+  /* property map: the 1000-wide stage is drawn at ~31 %, so pins are counter-scaled to stay legible/tappable */
+  .map-scene { aspect-ratio: 25 / 16; }
+  .map-scene .map-pin { transform: translate(-50%, -50%) scale(1.6); }
+  .scene .scene-icons { font-size: 14px; gap: 10px; }
+  /* the long device-health list scrolls inside its card */
+  [data-testid='gadget-health'] { max-height: 380px; overflow-y: auto; }
+  .health-row { padding: 9px 0; }
+  .health-name { font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+  .bal-label { width: 84px; font-size: 12px; }
+  .controls-grid { grid-template-columns: minmax(0, 1fr); }
+  .control-toggle { width: 50px; height: 30px; }
+  .control-knob { width: 24px; height: 24px; }
+  .control-toggle.on .control-knob { transform: translateX(20px); }
+  .wq-tiles { gap: 8px; }
+  .central-drawer { padding: 20px 16px 32px; width: 100vw; }
+
+  /* ───────────────────────────── /device-map ───────────────────────────── */
+  .dmap { padding: 12px 2px 32px; }
+  .dmap-head { gap: 10px; margin-bottom: 12px; }
+  .dmap .central-title { font-size: 28px; }
+  /* minmax(0,1fr): a long nowrap chip name was widening the page to 410px */
+  .dmap-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .dmap-scene { order: -1; border-radius: 12px; }
+  .dmap-empty { font-size: 14px; padding: 0 16px; text-align: center; }
+  .dmap-palette {
+    position: static; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+    max-height: 340px; overflow-y: auto; padding: 10px;
+  }
+  .dmap-palette-title, .dmap-palette > .central-hint { grid-column: 1 / -1; }
+  .dmap-chip { min-width: 0; min-height: 40px; box-sizing: border-box; padding: 6px 8px; gap: 6px; cursor: pointer; }
+  .dmap-chip-ic { font-size: 16px; flex: none; }
+  .dmap-chip-name { font-size: 12px; }
+  /* markers: bigger hit area; the remove button shows on the selected marker (no hover on touch) */
+  .dmap-marker { padding: 5px 9px 5px 6px; }
+  .dmap-marker.open .dmap-marker-x { display: flex; width: 22px; height: 22px; top: -11px; right: -11px; font-size: 13px; }
+  /* action popover becomes a bottom sheet so it is never clipped by the scene edges */
+  .dmap-pop {
+    position: fixed; left: 52px !important; right: 8px; top: auto !important; bottom: 12px; transform: none;
+    z-index: 1000; padding: 12px;
+  }
+  .dmap-pop-name { font-size: 14px; white-space: normal; }
+  .dmap-pop .dm-btn-sm { font-size: 14px; min-height: 40px; }
+
+}
