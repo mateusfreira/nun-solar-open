@@ -23,6 +23,7 @@ import Dict
 import Html exposing (Html, button, div, input, label, option, select, span, strong, text)
 import Html.Attributes as HA exposing (class, style)
 import Html.Events exposing (onClick, onInput, stopPropagationOn)
+import Html.Keyed as Keyed
 import Json.Decode as D
 import Pages.Dashboard.Dates as Dates
 import Pages.Dashboard.Devices as Dev
@@ -79,27 +80,105 @@ effectiveDays range from to =
         rangeDays range
 
 
-timeSelector : String -> String -> (String -> Msg) -> Html Msg
-timeSelector prefix current toMsg =
+{-| The range buttons. While the chosen range loads, its button says so. -}
+timeSelector : String -> String -> Bool -> (String -> Msg) -> Html Msg
+timeSelector prefix current busy toMsg =
+    let
+        btn r label =
+            button
+                ([ testid (prefix ++ "-" ++ r)
+                 , class ("time-btn " ++ ifThen (current == r) "active" "" ++ ifThen (current == r && busy) " is-busy" "")
+                 , onClick (toMsg r)
+                 , HA.attribute "aria-pressed" (ifThen (current == r) "true" "false")
+                 ]
+                    ++ ifThen (current == r && busy) [ HA.attribute "aria-busy" "true" ] []
+                )
+                [ text label ]
+    in
     div [ class "time-selector", testid prefix ]
-        (List.map
-            (\r ->
-                button
-                    [ testid (prefix ++ "-" ++ r)
-                    , class ("time-btn " ++ ifThen (current == r) "active" "")
-                    , onClick (toMsg r)
-                    ]
-                    [ text r ]
+        (List.map (\r -> btn r r) ranges ++ [ btn "custom" "Custom" ])
+
+
+{-| Where a chart sits while its data changes:
+
+  - first load: a skeleton of the chart's size (no jump when it arrives);
+  - reload: the previous chart stays, dimmed, under a small "loading" note;
+  - new data: the chart fades and sweeps in (re-created through its `key`);
+  - failure: what was shown stays, with the reason and a "Try again".
+
+-}
+chartStage :
+    { loading : Bool
+    , loadingText : String
+    , emptyText : String
+    , error : Maybe String
+    , retry : Msg
+    , height : Float
+    , key : String
+    , isEmpty : Bool
+    }
+    -> Html Msg
+    -> List (Html Msg)
+chartStage o chart =
+    let
+        retryBtn =
+            button [ class "ns-chart-retry", onClick o.retry, testid "chart-retry" ] [ text "Try again" ]
+
+        errorNote e =
+            div [ class "ns-chart-note is-error", HA.attribute "role" "alert", testid "chart-error" ]
+                [ span [] [ text e ], retryBtn ]
+
+        minH =
+            style "min-height" (String.fromFloat o.height ++ "px")
+    in
+    if o.isEmpty then
+        if o.loading then
+            [ div [ class "ns-chart-skeleton", minH, HA.attribute "aria-busy" "true" ]
+                [ div [ class "ns-chart-skeleton-bars" ] (List.repeat 12 (span [] []))
+                , div [ class "loading ns-chart-skeleton-text" ] [ spinner, text o.loadingText ]
+                ]
+            ]
+
+        else
+            case o.error of
+                Just e ->
+                    [ div [ class "ns-chart-empty is-error", minH ] [ div [ class "loading", style "color" "var(--accent-load)" ] [ text e ], retryBtn ] ]
+
+                Nothing ->
+                    [ div [ class "ns-chart-empty", minH ] [ div [ class "loading" ] [ text o.emptyText ] ] ]
+
+    else
+        [ div
+            [ class ("ns-chart-stage" ++ ifThen o.loading " is-loading" "")
+            , HA.attribute "aria-busy" (ifThen o.loading "true" "false")
+            ]
+            ([ Keyed.node "div" [ class "ns-chart-keyed" ] [ ( o.key, div [ class "ns-chart-in" ] [ chart ] ) ] ]
+                ++ ifThen o.loading [ div [ class "ns-chart-overlay" ] [ div [ class "loading ns-chart-pill" ] [ spinner, text o.loadingText ] ] ] []
             )
-            ranges
-            ++ [ button
-                    [ testid (prefix ++ "-custom")
-                    , class ("time-btn " ++ ifThen (current == "custom") "active" "")
-                    , onClick (toMsg "custom")
-                    ]
-                    [ text "Custom" ]
-               ]
-        )
+        ]
+            ++ (case ( o.loading, o.error ) of
+                    ( False, Just e ) ->
+                        [ errorNote e ]
+
+                    _ ->
+                        []
+               )
+
+
+spinner : Html msg
+spinner =
+    span [ class "ns-spinner", HA.attribute "aria-hidden" "true" ] []
+
+
+{-| Identifies a data set, so a chart is re-created (and animates) only when its data changes. -}
+dataKey : List Int -> String
+dataKey stamps =
+    case ( stamps, List.reverse stamps ) of
+        ( first :: _, last :: _ ) ->
+            String.fromInt (List.length stamps) ++ ":" ++ String.fromInt first ++ ":" ++ String.fromInt last
+
+        _ ->
+            "empty"
 
 
 customRange : Ctx -> List (Html.Attribute Msg) -> String -> String -> (Bool -> String -> Msg) -> Html Msg
@@ -426,11 +505,11 @@ shineChart ctx s =
                 , tooltipValue = \_ v -> toFixed 0 v ++ " W"
                 }
     in
-    div [ class "chart-container", testid "chart-container", HA.attribute "data-chart" "shine-historical" ]
+    div [ class "chart-container", testid "chart-container", HA.attribute "data-chart" "shine-historical", HA.attribute "data-loading" (ifThen s.loading "true" "false") ]
         (List.concatMap slot
             [ [ div [ class "chart-header" ]
                     [ span [ class "chart-title", testid "chart-title" ] [ text "Shine Historical Data" ]
-                    , timeSelector "shine-history-range" s.range (ShineRange s.deviceId)
+                    , timeSelector "shine-history-range" s.range s.loading (ShineRange s.deviceId)
                     ]
               ]
             , ifThen (s.range == "custom") [ customRange ctx [] s.customFrom s.customTo (ShineCustom s.deviceId) ] []
@@ -474,20 +553,17 @@ shineChart ctx s =
                            ]
                     )
               ]
-            , if s.loading then
-                [ div [ class "loading" ] [ text "Loading historical data..." ] ]
-
-              else
-                case s.error of
-                    Just e ->
-                        [ div [ class "loading", style "color" "var(--accent-load)" ] [ text e ] ]
-
-                    Nothing ->
-                        if List.isEmpty timeline then
-                            [ div [ class "loading" ] [ text "No historical data available" ] ]
-
-                        else
-                            [ chart ]
+            , chartStage
+                { loading = s.loading
+                , loadingText = "Loading historical data..."
+                , emptyText = "No historical data available"
+                , error = s.error
+                , retry = ShineRetry s.deviceId
+                , height = chartHeight ctx.narrow 350
+                , key = dataKey (List.map .timestamp timeline)
+                , isEmpty = List.isEmpty timeline
+                }
+                chart
             , ifThen (not hasPrice && not (List.isEmpty timeline))
                 [ div [ style "font-size" "11px", style "color" "var(--text-secondary)", style "margin-top" "8px", style "text-align" "center" ]
                     [ text "Set ELECTRICITY_PRICE in .env to see money savings (e.g. ELECTRICITY_PRICE=0.85)" ]
@@ -861,7 +937,7 @@ overviewChart ctx o =
                 Nothing ->
                     []
     in
-    div [ class "chart-container", testid "chart-container", HA.attribute "data-chart" "energy-overview", style "position" "relative" ]
+    div [ class "chart-container", testid "chart-container", HA.attribute "data-chart" "energy-overview", style "position" "relative", HA.attribute "data-loading" (ifThen o.loading "true" "false") ]
         (List.concatMap slot
             [ [ div [ class "chart-header" ]
                     [ span [ class "chart-title", testid "chart-title" ]
@@ -880,19 +956,22 @@ overviewChart ctx o =
                                         []
                                )
                         )
-                    , timeSelector "energy-overview-range" o.range OverviewRange
+                    , timeSelector "energy-overview-range" o.range o.loading OverviewRange
                     ]
               ]
             , ifThen (o.range == "custom") [ customRange ctx [ testid "energy-overview-custom-range" ] o.customFrom o.customTo OverviewCustom ] []
             , ifThen (List.isEmpty o.daily) [] [ div [ style "margin-bottom" "12px" ] [ dailyCalendar ctx o.calendarCollapsed OverviewCollapse o.daily ] ]
-            , if o.loading then
-                [ div [ class "loading" ] [ text "Loading chart data..." ] ]
-
-              else if List.isEmpty o.points then
-                [ div [ class "loading" ] [ text "No data available for this period" ] ]
-
-              else
-                [ chart ]
+            , chartStage
+                { loading = o.loading
+                , loadingText = "Loading chart data..."
+                , emptyText = "No data available for this period"
+                , error = ifThen o.failed (Just "Could not refresh this chart. Showing the last data loaded.") Nothing
+                , retry = OverviewRetry
+                , height = chartHeight ctx.narrow 300
+                , key = o.range ++ ":" ++ dataKey (List.map .timestamp o.points)
+                , isEmpty = List.isEmpty o.points
+                }
+                chart
             , picker
             ]
         )

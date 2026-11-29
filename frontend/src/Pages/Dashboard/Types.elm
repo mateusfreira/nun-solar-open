@@ -117,12 +117,14 @@ type alias Overview =
     , hover : Maybe Int
     , req : Int
     , pending : Dict String (List ( Int, Float ))
+    -- The last refresh failed (what is shown is the previous data).
+    , failed : Bool
     }
 
 
 emptyOverview : Overview
 emptyOverview =
-    { range = "1d", customFrom = "", customTo = "", points = [], loading = True, lastUpdated = Nothing, daily = [], calendarCollapsed = False, picker = Nothing, hover = Nothing, req = 0, pending = Dict.empty }
+    { range = "1d", customFrom = "", customTo = "", points = [], loading = True, lastUpdated = Nothing, daily = [], calendarCollapsed = False, picker = Nothing, hover = Nothing, req = 0, pending = Dict.empty, failed = False }
 
 
 type alias WeatherHour =
@@ -228,6 +230,7 @@ type Msg
     | RefreshToday
       -- Shine
     | ShineRange String String
+    | ShineRetry String
     | ShineCustom String Bool String -- device, isFrom, value
     | GotShine String Int (Result Http.Error ChartHistory)
     | GotShineSoc String Int (Result Http.Error (List ( Int, Float )))
@@ -237,6 +240,7 @@ type Msg
     | ShineHover String (Maybe Int)
       -- Energy overview
     | OverviewRange String
+    | OverviewRetry
     | OverviewCustom Bool String
     | OverviewRefresh
     | OverviewDailyRefresh

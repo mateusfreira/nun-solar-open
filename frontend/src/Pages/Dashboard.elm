@@ -400,7 +400,7 @@ refreshOverview shared id model o =
                 req =
                     o.req + 1
             in
-            ( { o | loading = True, req = req, pending = Dict.empty }
+            ( { o | loading = True, req = req, pending = Dict.empty, failed = False }
             , Cmd.batch
                 (Api.getJson (chartHistoryUrl id o.range o.customFrom o.customTo) Energy.chartHistoryDecoder (GotOverviewDaily req)
                     :: seriesCmds shared id req window
@@ -751,6 +751,9 @@ update shared msg model0 =
                 )
                 model
 
+        ShineRetry id ->
+            updateShine id fetchShine model
+
         ShineCustom id isFrom v ->
             updateShine id
                 (\s ->
@@ -830,6 +833,9 @@ update shared msg model0 =
             else
                 withOverview shared model { o | range = r, picker = Nothing }
 
+        OverviewRetry ->
+            withOverview shared model o
+
         OverviewCustom isFrom v ->
             withOverview shared
                 model
@@ -877,6 +883,7 @@ update shared msg model0 =
                                     | pending = Dict.empty
                                     , points = points
                                     , loading = False
+                                    , failed = False
                                     , lastUpdated =
                                         case List.reverse points of
                                             p :: _ ->
@@ -894,7 +901,7 @@ update shared msg model0 =
 
                     Err _ ->
                         -- like the original: keep what was shown, stop loading
-                        ( setOverview model { o | loading = False, req = o.req + 1, pending = Dict.empty }, Cmd.none, [] )
+                        ( setOverview model { o | loading = False, req = o.req + 1, pending = Dict.empty, failed = True }, Cmd.none, [] )
 
         GotOverviewDaily req result ->
             let

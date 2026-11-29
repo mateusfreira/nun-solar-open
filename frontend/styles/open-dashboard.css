@@ -1,0 +1,81 @@
+
+/* ── Charts: smooth range changes and clearer feedback ───────────────────── */
+
+/* Range buttons: soft state changes; the chosen one spins while it loads. */
+.time-btn { transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, transform 120ms ease; }
+.time-btn:active { transform: scale(0.96); }
+.time-btn.is-busy { position: relative; padding-right: 26px; }
+.time-btn.is-busy::after {
+  content: ""; position: absolute; right: 9px; top: 50%; width: 10px; height: 10px; margin-top: -5px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: ns-spin 0.7s linear infinite;
+}
+
+/* The chart in place: new data fades in and sweeps from left to right. */
+.ns-chart-stage { position: relative; }
+.ns-chart-in { animation: ns-chart-in 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.ns-chart-in svg { animation: ns-chart-sweep 700ms cubic-bezier(0.25, 0.8, 0.25, 1) both; }
+@keyframes ns-chart-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes ns-chart-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* Reloading: the previous chart stays, dimmed, with a small note on top (no jump). */
+.ns-chart-stage .ns-chart-keyed { transition: opacity 200ms ease, filter 200ms ease; }
+.ns-chart-stage.is-loading .ns-chart-keyed { opacity: 0.4; filter: saturate(0.6); pointer-events: none; }
+.ns-chart-overlay {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  animation: ns-fade-in 180ms ease both;
+}
+.ns-chart-overlay .loading.ns-chart-pill {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; margin: 0;
+  border-radius: 999px; background: var(--bg-card); border: 1px solid var(--border);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); font-size: 13px; color: var(--text-primary);
+}
+
+/* First load: a skeleton the size of the chart, so the card does not jump. */
+.ns-chart-skeleton { position: relative; display: flex; align-items: flex-end; border-radius: var(--radius); overflow: hidden; }
+.ns-chart-skeleton-bars { display: flex; align-items: flex-end; gap: 6%; width: 100%; height: 70%; padding: 0 4% 12px; }
+.ns-chart-skeleton-bars span {
+  flex: 1; border-radius: 4px 4px 0 0;
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.10), rgba(148, 163, 184, 0.22), rgba(148, 163, 184, 0.10));
+  background-size: 200% 100%; animation: ns-shimmer 1.4s ease-in-out infinite;
+}
+.ns-chart-skeleton-bars span:nth-child(3n + 1) { height: 45%; }
+.ns-chart-skeleton-bars span:nth-child(3n + 2) { height: 75%; }
+.ns-chart-skeleton-bars span:nth-child(3n) { height: 60%; }
+.ns-chart-skeleton .loading.ns-chart-skeleton-text {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0;
+}
+.ns-chart-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; animation: ns-fade-in 240ms ease both; }
+
+/* A failed refresh: say so next to the chart, with a way to try again. */
+.ns-chart-note {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px;
+  padding: 8px 12px; border-radius: var(--radius); font-size: 13px; animation: ns-fade-in 200ms ease both;
+}
+.ns-chart-note.is-error { background: color-mix(in srgb, var(--accent-load) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent-load) 40%, transparent); color: var(--text-primary); }
+.ns-chart-retry {
+  border: 1px solid var(--border); background: var(--bg-card); color: var(--text-primary);
+  border-radius: 6px; padding: 5px 12px; font-size: 13px; cursor: pointer; transition: background-color 150ms ease;
+}
+.ns-chart-retry:hover { background: var(--bg-secondary); }
+
+.ns-spinner {
+  display: inline-block; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--accent-solar); border-right-color: transparent; animation: ns-spin 0.7s linear infinite;
+}
+
+@keyframes ns-spin { to { transform: rotate(360deg); } }
+@keyframes ns-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ns-shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ns-chart-in, .ns-chart-in svg, .ns-chart-overlay, .ns-chart-empty, .ns-chart-note,
+  .ns-chart-skeleton-bars span, .time-btn.is-busy::after, .ns-spinner { animation: none !important; }
+  .time-btn, .ns-chart-stage .ns-chart-keyed { transition: none; }
+}
+
+/* The loading note is a small pill, not a full-height block. */
+.ns-chart-overlay .loading.ns-chart-pill { min-height: 0; }
+/* While a new range loads, the old totals and calendar dim with the chart. */
+.chart-container > :not(.chart-header):not(.ns-chart-stage):not(.ns-chart-note) { transition: opacity 200ms ease; }
+.chart-container[data-loading="true"] > :not(.chart-header):not(.ns-chart-stage):not(.ns-chart-skeleton):not(.ns-chart-note) { opacity: 0.45; }
