@@ -30,4 +30,11 @@ suite =
             \_ -> Expect.equal [ "just now", "2 min ago", "3 h ago", "3 d ago" ] (List.map (\d -> Telegram.timeAgo 1000000000 (1000000000 - d)) [ 10000, 120000, 3 * 3600000, 72 * 3600000 ])
         , test "server battery ago" <|
             \_ -> Expect.equal [ "40s ago", "3 min ago", "3 h ago" ] (List.map Battery.ago [ 40000, 180000, 3 * 3600000 ])
+        , test "chart cache retention suggests keeping the Felicity history for good" <|
+            \_ ->
+                Defs.groups
+                    |> List.concatMap .settings
+                    |> List.filter (\s -> s.key == "chart_cache_retention_days")
+                    |> List.map .placeholder
+                    |> Expect.equal [ "10000" ]
         ]

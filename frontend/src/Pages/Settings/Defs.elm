@@ -178,7 +178,7 @@ groups =
       , description = Just "How long to keep historical data before cleanup."
       , settings =
               [ { key = "data_retention_days", label = "Readings", kind = "number", placeholder = "30", options = [], unit = Just "days", hint = Nothing }
-              , { key = "chart_cache_retention_days", label = "Chart Cache", kind = "number", placeholder = "90", options = [], unit = Just "days", hint = Nothing }
+              , { key = "chart_cache_retention_days", label = "Chart Cache", kind = "number", placeholder = "10000", options = [], unit = Just "days", hint = Nothing }
               ]
       }
     ]
