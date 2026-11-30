@@ -9,3 +9,4 @@ anyhow.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
 nunsolar-core.workspace = true
+tokio = { workspace = true }

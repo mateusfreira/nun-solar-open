@@ -75,7 +75,7 @@ Todo valor tem um padrão. Defina-os como variáveis de ambiente ou num arquivo 
 | Variável | Padrão | O que é |
 |---|---|---|
 | `PORT` | `3001` | Porta HTTP |
-| `DB_PATH` | `data/nunsolar.db` | Banco SQLite |
+| `DB_PATH` | `data/nunsolar.db` | Banco SQLite. Deixe num disco local: num compartilhamento de rede (SMB/NFS) toda consulta fica lenta |
 | `TIMEZONE` | `America/Sao_Paulo` | Fuso horário das regras e gráficos |
 | `NUNDB_URL` | `ws://127.0.0.1:3012` | NunDB, como o servidor o alcança |
 | `NUNDB_PUBLIC_URL` | igual a `NUNDB_URL` | NunDB, como o navegador o alcança |

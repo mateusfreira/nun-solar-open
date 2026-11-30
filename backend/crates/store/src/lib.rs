@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Result;
@@ -85,7 +86,24 @@ const MIGRATIONS: &[&str] = &[
 
 #[derive(Clone)]
 pub struct Store {
+    /// The one connection that writes (and runs migrations).
     conn: Arc<Mutex<Connection>>,
+    /// Read-only connections for a file database: in WAL mode readers do not
+    /// wait for the writer nor for each other. Empty for in-memory databases.
+    readers: Arc<Vec<Mutex<Connection>>>,
+    next_reader: Arc<AtomicUsize>,
+}
+
+const READERS: usize = 4;
+
+/// Runs blocking database work without holding up the async runtime: on a
+/// multi-threaded tokio runtime the worker hands its other tasks to the rest
+/// of the pool first. Elsewhere (tests, plain threads) it just runs.
+fn blocking<R>(f: impl FnOnce() -> R) -> R {
+    match tokio::runtime::Handle::try_current() {
+        Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(f),
+        _ => f(),
+    }
 }
 
 pub type LatestAll = BTreeMap<String, BTreeMap<String, DeviceReading>>;
@@ -95,7 +113,18 @@ impl Store {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        Self::init(Connection::open(path)?)
+        let mut store = Self::init(Connection::open(path)?)?;
+        let mut readers = Vec::with_capacity(READERS);
+        for _ in 0..READERS {
+            let r = Connection::open_with_flags(
+                path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+            )?;
+            r.pragma_update(None, "busy_timeout", 5000)?;
+            readers.push(Mutex::new(r));
+        }
+        store.readers = Arc::new(readers);
+        Ok(store)
     }
 
     pub fn open_in_memory() -> Result<Self> {
@@ -115,11 +144,26 @@ impl Store {
                 conn.execute_batch(&format!("BEGIN; {sql} INSERT INTO schema_version(version) VALUES ({v}); COMMIT;"))?;
             }
         }
-        Ok(Store { conn: Arc::new(Mutex::new(conn)) })
+        Ok(Store { conn: Arc::new(Mutex::new(conn)), readers: Arc::new(Vec::new()), next_reader: Arc::new(AtomicUsize::new(0)) })
     }
 
     fn c(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// A connection for reading: a free reader if there is one, else the next
+    /// in turn; the writer when there are no readers (in-memory database).
+    fn r(&self) -> MutexGuard<'_, Connection> {
+        if self.readers.is_empty() {
+            return self.c();
+        }
+        for m in self.readers.iter() {
+            if let Ok(g) = m.try_lock() {
+                return g;
+            }
+        }
+        let i = self.next_reader.fetch_add(1, Ordering::Relaxed) % self.readers.len();
+        self.readers[i].lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Direct access for feature modules that own their tables
@@ -164,14 +208,14 @@ impl Store {
     }
 
     pub fn devices(&self) -> Result<Vec<Device>> {
-        let c = self.c();
+        let c = self.r();
         let mut st = c.prepare("SELECT * FROM devices ORDER BY name")?;
         let rows = st.query_map([], Self::row_to_device)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn device(&self, id: &str) -> Result<Option<Device>> {
-        let c = self.c();
+        let c = self.r();
         Ok(c.query_row("SELECT * FROM devices WHERE id = ?", [id], Self::row_to_device).optional()?)
     }
 
@@ -265,44 +309,50 @@ impl Store {
     }
 
     pub fn latest_by_device(&self, device: &str) -> Result<Vec<DeviceReading>> {
-        let c = self.c();
-        let mut out = vec![];
-        for m in Self::distinct_metrics(&c, device)? {
-            if let Some(r) = Self::latest_one(&c, device, &m, i64::MAX)? {
-                out.push(r);
+        blocking(|| {
+            let c = self.r();
+            let mut out = vec![];
+            for m in Self::distinct_metrics(&c, device)? {
+                if let Some(r) = Self::latest_one(&c, device, &m, i64::MAX)? {
+                    out.push(r);
+                }
             }
-        }
-        Ok(out)
+            Ok(out)
+        })
     }
 
     /// Latest reading per device/metric; `at` replays a past moment.
     /// Readings more than a minute in the future are ignored.
     pub fn latest_all(&self, at: Option<i64>) -> Result<LatestAll> {
         let cutoff = at.unwrap_or_else(|| nunsolar_core::now_ms() + 60_000);
-        let c = self.c();
-        let mut out = LatestAll::new();
-        for d in Self::distinct_devices(&c)? {
-            for m in Self::distinct_metrics(&c, &d)? {
-                if let Some(r) = Self::latest_one(&c, &d, &m, cutoff)? {
-                    out.entry(d.clone()).or_default().insert(m, r);
+        blocking(|| {
+            let c = self.r();
+            let mut out = LatestAll::new();
+            for d in Self::distinct_devices(&c)? {
+                for m in Self::distinct_metrics(&c, &d)? {
+                    if let Some(r) = Self::latest_one(&c, &d, &m, cutoff)? {
+                        out.entry(d.clone()).or_default().insert(m, r);
+                    }
                 }
             }
-        }
-        Ok(out)
+            Ok(out)
+        })
     }
 
     pub fn history(&self, device: &str, metric: &str, from: i64, to: i64, limit: i64) -> Result<Vec<DeviceReading>> {
-        let c = self.c();
-        let mut st = c.prepare_cached(
-            "SELECT * FROM readings WHERE device_id = ? AND metric_name = ? AND timestamp >= ? AND timestamp <= ?
-             ORDER BY timestamp DESC LIMIT ?",
-        )?;
-        let rows = st.query_map(params![device, metric, from, to, limit], Self::row_to_reading)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        blocking(|| {
+            let c = self.r();
+            let mut st = c.prepare_cached(
+                "SELECT * FROM readings WHERE device_id = ? AND metric_name = ? AND timestamp >= ? AND timestamp <= ?
+                 ORDER BY timestamp DESC LIMIT ?",
+            )?;
+            let rows = st.query_map(params![device, metric, from, to, limit], Self::row_to_reading)?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
     }
 
     pub fn previous_reading(&self, device: &str, metric: &str, before: i64) -> Result<Option<DeviceReading>> {
-        let c = self.c();
+        let c = self.r();
         Ok(c.query_row(
             "SELECT * FROM readings WHERE device_id = ? AND metric_name = ? AND timestamp < ? ORDER BY timestamp DESC LIMIT 1",
             params![device, metric, before],
@@ -340,7 +390,7 @@ impl Store {
     }
 
     fn query_events(&self, sql: &str, p: impl rusqlite::Params) -> Result<Vec<EventLog>> {
-        let c = self.c();
+        let c = self.r();
         let mut st = c.prepare_cached(sql)?;
         let rows = st.query_map(p, Self::row_to_event)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -364,7 +414,7 @@ impl Store {
     // ── settings ─────────────────────────────────────────────
 
     pub fn settings(&self) -> Result<BTreeMap<String, String>> {
-        let c = self.c();
+        let c = self.r();
         let mut st = c.prepare_cached("SELECT key, value FROM settings ORDER BY key")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -415,7 +465,7 @@ impl Store {
     }
 
     pub fn rules(&self) -> Result<Vec<Rule>> {
-        let c = self.c();
+        let c = self.r();
         let mut st = c.prepare_cached("SELECT * FROM rules ORDER BY name")?;
         let rows = st.query_map([], Self::row_to_rule)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -526,6 +576,21 @@ mod tests {
         m.insert("timezone".to_string(), "UTC".to_string());
         s.set_settings(&m).unwrap();
         assert_eq!(s.setting("timezone").unwrap().as_deref(), Some("UTC"));
+    }
+
+    #[test]
+    fn a_file_database_reads_through_its_readers_what_the_writer_wrote() {
+        let dir = std::env::temp_dir().join(format!("nunsolar-store-test-{}-{}", std::process::id(), nunsolar_core::now_ms()));
+        let s = Store::open(&dir.join("t.db")).unwrap();
+        assert_eq!(s.readers.len(), READERS);
+        s.upsert_device(&device("a", "Alpha")).unwrap();
+        s.insert_batch(&ReadingBatch { device_id: "a".into(), timestamp: 5, readings: vec![Reading::new("pv_power", 7.0, None)] }).unwrap();
+        assert_eq!(s.devices().unwrap().len(), 1);
+        assert_eq!(s.latest_all(Some(10)).unwrap()["a"]["pv_power"].value, 7.0);
+        // Several readers at once (as concurrent requests are).
+        let handles: Vec<_> = (0..8).map(|_| { let s = s.clone(); std::thread::spawn(move || s.history("a", "pv_power", 0, 10, 10).unwrap().len()) }).collect();
+        assert!(handles.into_iter().all(|h| h.join().unwrap() == 1));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

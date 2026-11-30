@@ -75,7 +75,7 @@ Every value has a default. Set them as environment variables, or in a `nunsolar.
 | Variable | Default | What it is |
 |---|---|---|
 | `PORT` | `3001` | HTTP port |
-| `DB_PATH` | `data/nunsolar.db` | SQLite database |
+| `DB_PATH` | `data/nunsolar.db` | SQLite database. Keep it on a local disk: over a network share (SMB/NFS) every query becomes slow |
 | `TIMEZONE` | `America/Sao_Paulo` | Timezone for rules and charts |
 | `NUNDB_URL` | `ws://127.0.0.1:3012` | NunDB, as the server reaches it |
 | `NUNDB_PUBLIC_URL` | same as `NUNDB_URL` | NunDB, as browsers reach it |
