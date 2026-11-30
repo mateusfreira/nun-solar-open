@@ -12,9 +12,9 @@ pub const METRIC_MAP: &[(&str, &str, &str, Option<f64>)] = &[
     ("bms_bmsStatus.temp", "battery_temperature", "C", None),
     ("bms_bmsStatus.amp", "battery_charge_current", "A", Some(0.001)),
     ("inv.acInVol", "grid_voltage", "V", Some(0.001)),
-    ("inv.acInFreq", "grid_frequency", "Hz", Some(0.1)),
+    ("inv.acInFreq", "grid_frequency", "Hz", None), // whole Hz (60), no scale
     ("inv.invOutVol", "ac_output_voltage", "V", Some(0.001)),
-    ("inv.invOutFreq", "ac_output_frequency", "Hz", Some(0.1)),
+    ("inv.invOutFreq", "ac_output_frequency", "Hz", None), // whole Hz (60), no scale
     ("inv.invOutWatts", "ac_output_power", "W", None),
     ("mppt.inVol", "pv_voltage", "V", Some(0.1)),
     ("mppt.inAmp", "pv_current", "A", Some(0.01)),
@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn flat_and_nested_quota_keys_map_with_scale() {
-        let v = json!({"pd.soc": 81, "pd": {"wattsOutSum": 120}, "bms_bmsStatus.vol": 51200, "inv.acInFreq": 600,
+        let v = json!({"pd.soc": 81, "pd": {"wattsOutSum": 120}, "bms_bmsStatus.vol": 51200, "inv.acInFreq": 60, "inv.invOutFreq": 60,
             "mppt.inAmp": 250, "pd.model": "x", "unknown": 3});
         let mut flat = vec![];
         flatten_numeric(v.as_object().unwrap(), "", &mut flat);
@@ -73,7 +73,8 @@ mod tests {
         assert!((get("battery_voltage").unwrap().0 - 51.2).abs() < 1e-9);
         assert!((get("grid_frequency").unwrap().0 - 60.0).abs() < 1e-9);
         assert!((get("pv_current").unwrap().0 - 2.5).abs() < 1e-9);
-        assert_eq!(r.len(), 5);
+        assert!((get("ac_output_frequency").unwrap().0 - 60.0).abs() < 1e-9);
+        assert_eq!(r.len(), 6);
     }
 
     #[test]
