@@ -37,7 +37,7 @@ await esbuild.build({
 const css = [
   'global.css', 'mobile-energy.css', 'mobile-planning.css', 'mobile-admin.css',
   'energy-flow-page.css', 'flow-scene.css', 'central.css', 'scene-planner.css',
-  'onboarding.css', 'library.css', 'tv-cast.css', 'tv.css', 'freira.css', 'open.css',
+  'onboarding.css', 'library.css', 'tv-cast.css', 'tv.css', 'open.css',
   ...readdirSync('styles').filter((f) => f.startsWith('open-')).sort(),
 ].filter((f) => existsSync(join('styles', f))).map((f) => `/* ${f} */\n` + readFileSync(join('styles', f), 'utf8')).join('\n');
 writeFileSync(join(out, 'assets/app.css'), css);

@@ -22,7 +22,6 @@ import Time
 import TimeFmt
 import Url exposing (Url)
 import Widgets.CastControl as CastControl
-import Widgets.Freira as Freira
 import Widgets.Toasts as Toasts
 
 
@@ -82,7 +81,6 @@ type alias Model =
     , firstRunChecked : Bool
     , page : PageModel
     , cast : CastControl.Model
-    , freira : Freira.Model
     , toasts : Toasts.Model
     }
 
@@ -160,7 +158,6 @@ init raw url key =
             , firstRunChecked = False
             , page = Tuple.first (PageDispatch.initPage (shared0 flags i18n url) flags.isTv tab)
             , cast = Tuple.first (CastControl.init (shared0 flags i18n url))
-            , freira = Tuple.first (Freira.init (shared0 flags i18n url))
             , toasts = Tuple.first (Toasts.init (shared0 flags i18n url))
             }
 
@@ -173,13 +170,10 @@ init raw url key =
         ( cast, castCmd ) =
             CastControl.init s
 
-        ( freira, freiraCmd ) =
-            Freira.init s
-
         ( toasts, toastsCmd ) =
             Toasts.init s
     in
-    ( { base | page = page, cast = cast, freira = freira, toasts = toasts }
+    ( { base | page = page, cast = cast, toasts = toasts }
     , Cmd.batch
         [ Api.getDevices DevicesLoaded
         , Api.getLatest LatestLoaded
@@ -187,11 +181,10 @@ init raw url key =
         , Api.getJson "/api/system/status" statusDecoder StatusLoaded
         , Api.getJson "/api/demo-session" (D.field "active" D.bool) DemoSessionLoaded
         , Task.perform GotZone Time.here
-        , Ports.setTitle (titleFor flags.isTv tab)
+        , Ports.setTitle (titleFor i18n flags.isTv tab)
         , Ports.setLang (I18n.localeCode i18n.locale)
         , Cmd.map PageMsg pageCmd
         , Cmd.map CastMsg castCmd
-        , Cmd.map FreiraMsg freiraCmd
         , Cmd.map ToastsMsg toastsCmd
         ]
     )
@@ -235,7 +228,7 @@ type alias NavItem =
 
 navGroups : List ( String, List NavItem )
 navGroups =
-    [ ( "Monitor"
+    [ ( "nav.group.monitor"
       , [ NavItem EnergyFlow "energyflow" "M13 10V3L4 14h7v7l9-11h-7z M3 20h4 M17 20h4" "Energy Flow" "Live flow & storage"
         , NavItem Dashboard "dashboard" "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" "Dashboard" "Energy overview"
         , NavItem Central "central" "M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7m6-3v13" "Central Dashboard" "Map-first one view"
@@ -244,7 +237,7 @@ navGroups =
         , NavItem TvCast "tvcast" "M4 5h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1z M8 21h8 M12 17v4" "TV" "Show NunSolar on a TV"
         ]
       )
-    , ( "Manage"
+    , ( "nav.group.manage"
       , [ NavItem GettingStarted "getting-started" "M5 21V4m0 1h11l-2.5 4L16 13H5" "Getting started" "Connect devices · demo"
         , NavItem Devices "devices" "M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" "Devices" "Hardware setup"
         , NavItem Library "library" "M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" "Offgrid Library" "Equipment manuals & Q&A"
@@ -257,22 +250,47 @@ navGroups =
     ]
 
 
-labelFor : Tab -> Maybe String
-labelFor tab =
+labelFor : I18n -> Tab -> Maybe String
+labelFor i18n tab =
     if tab == AddDevice then
-        Just "Add devices"
+        Just (navText i18n "nav.adddevices.label" "Add devices")
 
     else
-        navGroups |> List.concatMap Tuple.second |> List.filter (\i -> i.tab == tab) |> List.head |> Maybe.map .label
+        navGroups |> List.concatMap Tuple.second |> List.filter (\i -> i.tab == tab) |> List.head |> Maybe.map (navLabel i18n)
 
 
-titleFor : Bool -> Tab -> String
-titleFor isTv tab =
+{-| A translated sidebar text; the English built into `navGroups` when a key is missing.
+-}
+navText : I18n -> String -> String -> String
+navText i18n key fallback =
+    let
+        v =
+            I18n.t i18n key
+    in
+    if v == key then
+        fallback
+
+    else
+        v
+
+
+navLabel : I18n -> NavItem -> String
+navLabel i18n item =
+    navText i18n ("nav." ++ item.id ++ ".label") item.label
+
+
+navDesc : I18n -> NavItem -> String
+navDesc i18n item =
+    navText i18n ("nav." ++ item.id ++ ".desc") item.description
+
+
+titleFor : I18n -> Bool -> Tab -> String
+titleFor i18n isTv tab =
     if isTv then
         "NunSolar TV"
 
     else
-        case labelFor tab of
+        case labelFor i18n tab of
             Just l ->
                 l ++ " · NunSolar"
 
@@ -323,7 +341,6 @@ type Msg
     | Ignored (Result Http.Error ())
     | PageMsg PageMsg
     | CastMsg CastControl.Msg
-    | FreiraMsg Freira.Msg
     | ToastsMsg Toasts.Msg
 
 
@@ -374,7 +391,7 @@ enterTab tab model =
         ( page, cmd ) =
             PageDispatch.initPage (shared m) model.isTv tab
     in
-    ( { m | page = page }, Cmd.batch [ Cmd.map PageMsg cmd, Ports.setTitle (titleFor model.isTv tab) ] )
+    ( { m | page = page }, Cmd.batch [ Cmd.map PageMsg cmd, Ports.setTitle (titleFor model.i18n model.isTv tab) ] )
 
 
 goTo : Tab -> Model -> ( Model, Cmd Msg )
@@ -495,6 +512,7 @@ update msg model =
             , Cmd.batch
                 [ Ports.storageSet ( "nunsolar-locale", Just (I18n.localeCode l) )
                 , Ports.setLang (I18n.localeCode l)
+                , Ports.setTitle (titleFor (I18n.setLocale l model.i18n) model.isTv model.tab)
                 , Api.sendJson "PUT" "/api/settings" (E.object [ ( "locale", E.string (I18n.localeCode l) ) ]) (D.succeed ()) Ignored
                 ]
             )
@@ -616,13 +634,6 @@ update msg model =
             in
             applyEffects effects ( { model | cast = cast }, Cmd.map CastMsg cmd )
 
-        FreiraMsg fm ->
-            let
-                ( freira, cmd, effects ) =
-                    Freira.update (shared model) fm model.freira
-            in
-            applyEffects effects ( { model | freira = freira }, Cmd.map FreiraMsg cmd )
-
         ToastsMsg tm ->
             let
                 ( toasts, cmd, effects ) =
@@ -665,7 +676,6 @@ liveMessage raw model =
                 ( model, Cmd.none )
                     |> deliver PageMsg (\ev -> PageDispatch.eventPage ev model.page)
                     |> deliver CastMsg CastControl.onEvent
-                    |> deliver FreiraMsg Freira.onEvent
                     |> deliver ToastsMsg Toasts.onEvent
 
             Err _ ->
@@ -698,7 +708,6 @@ subscriptions model =
         , Time.every 1000 ClockTick
         , Sub.map PageMsg (PageDispatch.subsPage s model.page)
         , Sub.map CastMsg (CastControl.subscriptions s model.cast)
-        , Sub.map FreiraMsg (Freira.subscriptions s model.freira)
         , Sub.map ToastsMsg (Toasts.subscriptions s model.toasts)
         ]
 
@@ -739,7 +748,7 @@ view model =
         s =
             shared model
     in
-    { title = titleFor model.isTv model.tab
+    { title = titleFor model.i18n model.isTv model.tab
     , body =
         if model.isTv then
             [ Html.map PageMsg (PageDispatch.viewPage s model.page) ]
@@ -759,11 +768,6 @@ view model =
                                 ]
                             ]
                             [ Html.map PageMsg (PageDispatch.viewPage s model.page) ]
-                       , if model.kiosk then
-                            text ""
-
-                         else
-                            Html.map FreiraMsg (Freira.view s { page = castablePage model.tab, pageLabel = labelFor model.tab |> Maybe.withDefault "", collapsed = model.collapsed } model.freira)
                        , Html.map ToastsMsg (Toasts.view s { page = Nothing, pageLabel = "", collapsed = model.collapsed } model.toasts)
                        ]
                 )
@@ -857,7 +861,7 @@ sidebar model =
                             []
 
                           else
-                            [ div [ class "sidebar-group-title" ] [ text groupTitle ] ]
+                            [ div [ class "sidebar-group-title" ] [ text (I18n.t model.i18n groupTitle) ] ]
                          )
                             ++ List.map (navButton model) items
                         )
@@ -867,7 +871,7 @@ sidebar model =
         , div [ class "sidebar-footer" ]
             [ Html.map CastMsg
                 (CastControl.view (shared model)
-                    { page = castablePage model.tab, pageLabel = labelFor model.tab |> Maybe.withDefault "", collapsed = model.collapsed }
+                    { page = castablePage model.tab, pageLabel = labelFor model.i18n model.tab |> Maybe.withDefault "", collapsed = model.collapsed }
                     model.cast
                 )
             , localeToggle model
@@ -881,10 +885,10 @@ sidebar model =
                             [ span []
                                 [ text
                                     (if model.connected then
-                                        "Connected"
+                                        I18n.t model.i18n "nav.status.connected"
 
                                      else
-                                        "Reconnecting..."
+                                        I18n.t model.i18n "nav.status.reconnecting"
                                     )
                                 ]
                             ]
@@ -906,7 +910,7 @@ navButton model item =
          , testid ("sidebar-item-" ++ item.id)
          ]
             ++ (if model.collapsed then
-                    [ title (item.label ++ " — " ++ item.description) ]
+                    [ title (navLabel model.i18n item ++ " — " ++ navDesc model.i18n item) ]
 
                 else
                     []
@@ -918,8 +922,8 @@ navButton model item =
 
                 else
                     [ div [ class "sidebar-item-text" ]
-                        [ span [ class "sidebar-item-label" ] [ text item.label ]
-                        , span [ class "sidebar-item-desc" ] [ text item.description ]
+                        [ span [ class "sidebar-item-label" ] [ text (navLabel model.i18n item) ]
+                        , span [ class "sidebar-item-desc" ] [ text (navDesc model.i18n item) ]
                         ]
                     ]
                )

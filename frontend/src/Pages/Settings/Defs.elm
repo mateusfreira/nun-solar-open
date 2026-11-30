@@ -157,8 +157,7 @@ groups =
     , { title = "Assistant & Library LLM"
       , description = Just "Which model answers Offgrid Library questions by default: Claude (Anthropic API) or the local Ollama server on the homelab. The voice assistant and manual code-table reading always use Claude."
       , settings =
-              [ { key = "freira_enabled", label = "Freira assistant (beta)", kind = "select", placeholder = "", options = [ ( "0", "Off" ), ( "1", "On" ) ], unit = Nothing, hint = Just "Floating Freira bubble with chat and voice on every page" }
-              , { key = "llm_provider", label = "Default answer engine", kind = "select", placeholder = "", options = [ ( "claude", "Claude (Anthropic API)" ), ( "ollama", "Local (Ollama on the homelab)" ) ], unit = Nothing, hint = Just "Can be overridden per question in the Library" }
+              [ { key = "llm_provider", label = "Default answer engine", kind = "select", placeholder = "", options = [ ( "claude", "Claude (Anthropic API)" ), ( "ollama", "Local (Ollama on the homelab)" ) ], unit = Nothing, hint = Just "Can be overridden per question in the Library" }
               , { key = "anthropic_api_key", label = "Anthropic API Key", kind = "password", placeholder = "sk-ant-…", options = [], unit = Nothing, hint = Nothing }
               , { key = "anthropic_model", label = "Claude model", kind = "text", placeholder = "claude-sonnet-5", options = [], unit = Nothing, hint = Nothing }
               , { key = "ollama_url", label = "Ollama URL", kind = "text", placeholder = "http://mac-server:11434", options = [], unit = Nothing, hint = Just "Must be reachable from the server (tailnet IP works best inside the container)" }

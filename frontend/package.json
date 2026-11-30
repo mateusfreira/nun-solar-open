@@ -12,7 +12,7 @@
     "nun-db": "1.8.3"
   },
   "devDependencies": {
-    "elm": "^0.19.1-6",
+    "@lydell/elm": "^0.19.1-14",
     "elm-test": "^0.19.1-revision12",
     "esbuild": "^0.24.0"
   }
