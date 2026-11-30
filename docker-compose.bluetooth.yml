@@ -1,0 +1,37 @@
+# OPTIONAL: XiaoXiang / JBD batteries over Bluetooth. Linux hosts only (the
+# helper talks to the host's BlueZ through its D-Bus socket; Docker Desktop and
+# OrbStack on macOS/Windows have no Bluetooth to give it).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.bluetooth.yml up -d --build
+#
+# The host needs BlueZ running (systemctl is-active bluetooth) and an adapter
+# that is powered on (bluetoothctl power on). The helper only READS the
+# batteries: it cannot change a BMS setting or switch its MOSFETs.
+services:
+  ble:
+    build:
+      context: .
+      target: ble
+    restart: unless-stopped
+    # Shares the app's network: NunSolar reaches it on 127.0.0.1:8477 and
+    # nothing else can (the helper only listens on loopback, on purpose).
+    network_mode: "service:nunsolar"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      # Where AppArmor mediates D-Bus (Ubuntu, Debian), Docker's default profile
+      # is refused by BlueZ. Remove this line if your host does not need it.
+      - apparmor=unconfined
+      - no-new-privileges:true
+    environment:
+      BLE_BRIDGE_LISTEN: 127.0.0.1:8477
+      LOG_LEVEL: info
+    volumes:
+      # The host's system bus (BlueZ lives behind it), read-only directory mount
+      # so a restarted dbus-daemon is still found.
+      - /run/dbus:/run/dbus:ro
+
+  nunsolar:
+    environment:
+      JBD_BRIDGE_URL: http://127.0.0.1:8477

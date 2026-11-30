@@ -1,0 +1,10 @@
+# Keep the build context small (and never send local data into an image)
+.git
+data/
+**/target/
+frontend/node_modules/
+frontend/elm-stuff/
+frontend/dist/
+*.db
+*.db-*
+.env

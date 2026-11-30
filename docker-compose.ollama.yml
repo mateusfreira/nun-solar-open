@@ -1,6 +1,6 @@
 # OPTIONAL: a local AI model (Ollama) next to NunSolar, so the Offgrid
-# Library "Ask", the camera counters and the Freira assistant run on your own
-# machine, with no cloud account.
+# Library "Ask" and the camera counters run on your own machine, with no
+# cloud account.
 #
 #   docker compose -f docker-compose.yml -f docker-compose.ollama.yml up -d --build
 #
@@ -9,7 +9,7 @@
 #   OLLAMA_MODEL=qwen2.5:3b docker compose -f docker-compose.yml -f docker-compose.ollama.yml up -d
 #
 # Settings saved in the NunSolar Settings page (ollama_url, ollama_model,
-# llm_provider, assistant_provider) win over the values below.
+# llm_provider) win over the values below.
 services:
   ollama:
     image: ollama/ollama:latest
@@ -47,14 +47,13 @@ services:
   nunsolar:
     depends_on:
       - nun-db
+      - go2rtc
       - ollama
     environment:
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5vl:3b}
       # Library "Ask" and camera counters: local model instead of Claude.
       LLM_PROVIDER: ollama
-      # Freira assistant: local model.
-      ASSISTANT_PROVIDER: local
 
 volumes:
   ollama-models:

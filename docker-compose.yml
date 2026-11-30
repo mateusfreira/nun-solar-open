@@ -1,5 +1,11 @@
-# NunSolar + NunDB (live updates). On start NunSolar logs in to nun-db with the
-# admin account and creates its database, a writer user and a read-only user.
+# NunSolar, NunDB (live updates) and go2rtc (camera video).
+#
+#   docker compose up -d --build
+#
+# On start NunSolar logs in to nun-db with the admin account and creates its
+# database, a writer user and a read-only user. Optional extras, added with a
+# second -f file: docker-compose.ollama.yml (local AI model) and
+# docker-compose.bluetooth.yml (XiaoXiang/JBD Bluetooth batteries, Linux only).
 services:
   nun-db:
     image: mateusfreira/nun-db:latest
@@ -9,27 +15,49 @@ services:
       NUN_PWD: ${NUNDB_ADMIN_PASSWORD:-nun-pwd}
       NUN_DBS_DIR: /data
     ports:
-      - "3012:3012"   # WebSocket: the browser connects here for live updates
+      - "${NUNDB_PORT:-3012}:3012"   # WebSocket: the browser connects here for live updates
     volumes:
       - nundb-data:/data
+
+  # Camera video: RTSP from the cameras in, browser-friendly video and JPEG
+  # frames out. NunSolar registers the camera streams itself and the browser
+  # reaches the video through NunSolar, so no port is opened here. /config is
+  # in memory: the streams it saves carry camera passwords.
+  go2rtc:
+    image: alexxit/go2rtc:1.9.15
+    restart: unless-stopped
+    tmpfs:
+      - /config
+    command:
+      - go2rtc
+      - -config
+      - /config/go2rtc.yaml
+      - -config
+      - '{"api":{"listen":":1984"},"rtsp":{"listen":""},"webrtc":{"listen":""},"log":{"level":"info"}}'
 
   nunsolar:
     build: .
     restart: unless-stopped
     depends_on:
       - nun-db
+      - go2rtc
     environment:
       PORT: 3001
       DB_PATH: /data/nunsolar.db
       NUNDB_URL: ws://nun-db:3012
       # What browsers use to reach nun-db (set to ws://<this host>:3012 when not localhost).
-      NUNDB_PUBLIC_URL: ${NUNDB_PUBLIC_URL:-ws://localhost:3012}
+      NUNDB_PUBLIC_URL: ${NUNDB_PUBLIC_URL:-ws://localhost:${NUNDB_PORT:-3012}}
       NUNDB_ADMIN_USER: ${NUNDB_ADMIN_USER:-nun}
       NUNDB_ADMIN_PASSWORD: ${NUNDB_ADMIN_PASSWORD:-nun-pwd}
       NUNSOLAR_DEMO: ${NUNSOLAR_DEMO:-0}
+      # full = the simulated home starts with every device already added.
+      NUNSOLAR_DEMO_SEED: ${NUNSOLAR_DEMO_SEED:-}
       TIMEZONE: ${TIMEZONE:-America/Sao_Paulo}
+      GO2RTC_URL: http://go2rtc:1984
+      # No Bluetooth helper unless docker-compose.bluetooth.yml is added.
+      JBD_BRIDGE_URL: ${JBD_BRIDGE_URL:-}
     ports:
-      - "3001:3001"
+      - "${NUNSOLAR_PORT:-3001}:3001"
     volumes:
       - nunsolar-data:/data
 
