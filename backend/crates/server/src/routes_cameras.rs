@@ -360,7 +360,10 @@ async fn snapshot_for(app: &App, device: &Device) -> anyhow::Result<(Vec<u8>, St
             let _ = sync_streams(&base, device).await;
             let client = reqwest::Client::builder().timeout(timeout).build()?;
             match client.get(format!("{base}/api/frame.jpeg")).query(&[("src", format!("cam-{}", device.id))]).send().await {
-                Ok(r) if r.status().is_success() => return Ok((r.bytes().await?.to_vec(), "image/jpeg".into(), "go2rtc")),
+                Ok(r) if r.status().is_success() => match go2rtc_frame(r.bytes().await?.to_vec(), &conn.host) {
+                    Ok(bytes) => return Ok((bytes, "image/jpeg".into(), "go2rtc")),
+                    Err(e) => errors.push(e),
+                },
                 Ok(r) => errors.push(format!("go2rtc: frame.jpeg → HTTP {}", r.status().as_u16())),
                 Err(e) => errors.push(format!("go2rtc: {}", onvif::redact_url(&e.to_string()))),
             }
@@ -368,6 +371,15 @@ async fn snapshot_for(app: &App, device: &Device) -> anyhow::Result<(Vec<u8>, St
         None => errors.push("go2rtc not configured".into()),
     }
     anyhow::bail!("Snapshot failed — {}", errors.join("; "))
+}
+
+/// go2rtc answers 200 with an empty body when it cannot reach the camera: that is a failure, with the reason.
+fn go2rtc_frame(bytes: Vec<u8>, host: &str) -> Result<Vec<u8>, String> {
+    if bytes.is_empty() {
+        Err(format!("go2rtc: no picture, it cannot reach the camera at {host} (RTSP port 554)"))
+    } else {
+        Ok(bytes)
+    }
 }
 
 async fn snapshot(Extension(app): Ext, Path(id): Path<String>) -> Res {
@@ -884,6 +896,13 @@ mod tests {
         assert!(stream_re().captures("cam-3f2a9c1e-main").unwrap().get(2).is_some());
         assert!(!stream_re().is_match("evil"));
         assert!(!stream_re().is_match("cam-x y"));
+    }
+
+    #[test]
+    fn an_empty_go2rtc_frame_is_a_failure_with_the_reason() {
+        let e = go2rtc_frame(Vec::new(), "192.168.86.21").unwrap_err();
+        assert!(e.contains("cannot reach the camera at 192.168.86.21"), "{e}");
+        assert_eq!(go2rtc_frame(vec![0xff, 0xd8], "x").unwrap(), vec![0xff, 0xd8]);
     }
 
     #[test]
