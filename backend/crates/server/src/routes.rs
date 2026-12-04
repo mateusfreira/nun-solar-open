@@ -273,7 +273,45 @@ async fn device_controls(Extension(app): Ext, Path(id): Path<String>) -> R {
                 Err(e) => Err(err(502, format!("EcoFlow read failed: {e}"))),
             }
         }
+        // Smart plugs/switches (e.g. "Felicity Sistema 24v", the 24 V charger): on/off and what they draw now.
+        "tuya_plug" | "tuya_switch" => {
+            let latest: HashMap<String, (f64, i64)> =
+                app.store.latest_by_device(&id)?.into_iter().map(|r| (r.metric_name, (r.value, r.timestamp))).collect();
+            Ok(Json(plug_controls_json(&id, &device.kind, &device.name, &latest)))
+        }
         other => Err(err(400, format!("No dashboard controls for device type: {other}"))),
+    }
+}
+
+/** `GET /api/devices/:id/controls` for a Tuya plug/switch: `{ switch, powerW, updatedAt }` (nulls when never read). */
+fn plug_controls_json(id: &str, kind: &str, name: &str, latest: &HashMap<String, (f64, i64)>) -> serde_json::Value {
+    let sw = latest.get("switch_state");
+    let power = latest.get("power_consumption");
+    json!({
+        "deviceId": id, "type": kind, "name": name,
+        "switch": sw.map(|(v, _)| *v != 0.0),
+        "powerW": power.map(|(v, _)| *v),
+        "updatedAt": sw.or(power).map(|(_, t)| *t),
+    })
+}
+
+#[cfg(test)]
+mod plug_controls_tests {
+    use super::*;
+
+    #[test]
+    fn plug_controls_report_switch_power_and_time() {
+        let mut latest = HashMap::new();
+        assert_eq!(
+            plug_controls_json("p", "tuya_plug", "Felicity Sistema 24v", &latest),
+            json!({"deviceId": "p", "type": "tuya_plug", "name": "Felicity Sistema 24v", "switch": null, "powerW": null, "updatedAt": null})
+        );
+        latest.insert("switch_state".to_string(), (1.0, 1000));
+        latest.insert("power_consumption".to_string(), (421.8, 1000));
+        let v = plug_controls_json("p", "tuya_plug", "Felicity Sistema 24v", &latest);
+        assert_eq!(v["switch"], json!(true));
+        assert_eq!(v["powerW"], json!(421.8));
+        assert_eq!(v["updatedAt"], json!(1000));
     }
 }
 

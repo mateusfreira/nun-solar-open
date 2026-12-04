@@ -75,6 +75,11 @@
 .efc-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 17px; }
 .efc-close { border: 0; background: var(--card-2); width: 34px; height: 34px; border-radius: 50%; font-size: 20px; line-height: 1; cursor: pointer; color: var(--muted); }
 .efc-rows { display: grid; gap: 4px; }
+.efc-info { margin-bottom: 8px; }
+.efc-facts { display: grid; gap: 2px; margin: 0; font-size: 13px; }
+.efc-facts > div { display: flex; justify-content: space-between; gap: 12px; }
+.efc-facts dt { color: var(--muted); }
+.efc-facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .efc-row { padding: 10px 0; border-top: 1px solid var(--line); }
 .efc-row:first-child { border-top: 0; }
 .efc-label { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }

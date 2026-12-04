@@ -676,5 +676,12 @@
   "nav.settings.desc": "Ajustes",
   "nav.adddevices.label": "Adicionar aparelhos",
   "nav.status.connected": "Conectado",
-  "nav.status.reconnecting": "Reconectando..."
+  "nav.status.reconnecting": "Reconectando...",
+  "energyflow.controls.openFelicity": "Controles do Felicity",
+  "energyflow.controls.openPlug24": "Ligar ou desligar o Sistema 24V",
+  "energyflow.controls.felicityTitle": "Felicity · 48V",
+  "energyflow.controls.plug24": "Sistema 24V",
+  "energyflow.controls.plug24Hint": "Tomada que liga o carregador do banco 24 V na saída AC do Felicity.",
+  "energyflow.controls.plug24Drawing": "Carregando o banco 24 V: {w} W saindo do Felicity.",
+  "energyflow.controls.plug24None": "Nenhuma tomada do Sistema 24V cadastrada."
 }

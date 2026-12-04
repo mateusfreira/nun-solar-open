@@ -581,6 +581,14 @@ openControl shared kind model =
 
                 Controls.EcoKind ->
                     m.ecoflow.node.id
+
+                Controls.FelicityKind ->
+                    -- The popover switches the 24 V plug; "" = no plug (only the inverter's numbers).
+                    if m.felicity.node.id /= Nothing || m.plug24.node.id /= Nothing then
+                        Just (Maybe.withDefault "" m.plug24.node.id)
+
+                    else
+                        Nothing
     in
     case id of
         Just deviceId ->
@@ -1505,7 +1513,13 @@ keyActivate msg =
 
 
 clickable : Controls.Kind -> String -> ( Float, Float ) -> Bool -> Svg Msg -> Svg Msg
-clickable kind lbl ( bx, by ) alert child =
+clickable kind lbl badge alert child =
+    clickableWith ("ef-open-" ++ Controls.kindName kind) kind lbl (Just badge) alert child
+
+
+{-| `badge` Nothing: no gear (the 24 V plug opens the Felicity popover without its own gear). -}
+clickableWith : String -> Controls.Kind -> String -> Maybe ( Float, Float ) -> Bool -> Svg Msg -> Svg Msg
+clickableWith tid kind lbl badge alert child =
     Svg.g
         [ attribute "role" "button"
         , attribute "tabindex" "0"
@@ -1520,24 +1534,31 @@ clickable kind lbl ( bx, by ) alert child =
                    )
             )
         , attribute "data-control-trigger" ""
-        , testid ("ef-open-" ++ Controls.kindName kind)
+        , testid tid
         , onClick (OpenControl kind)
         , keyActivate (OpenControl kind)
         ]
-        [ child
-        , Svg.g [ SA.transform ("translate(" ++ String.fromFloat bx ++ " " ++ String.fromFloat by ++ ")"), SA.class "ef-gear" ]
-            [ Svg.circle [ SA.r "19" ] []
-            , Svg.text_ [ SA.y "7", SA.textAnchor "middle" ]
-                [ Svg.text
-                    (if alert then
-                        "!"
+        (child
+            :: (case badge of
+                    Just ( bx, by ) ->
+                        [ Svg.g [ SA.transform ("translate(" ++ String.fromFloat bx ++ " " ++ String.fromFloat by ++ ")"), SA.class "ef-gear" ]
+                            [ Svg.circle [ SA.r "19" ] []
+                            , Svg.text_ [ SA.y "7", SA.textAnchor "middle" ]
+                                [ Svg.text
+                                    (if alert then
+                                        "!"
 
-                     else
-                        "⚙"
-                    )
-                ]
-            ]
-        ]
+                                     else
+                                        "⚙"
+                                    )
+                                ]
+                            ]
+                        ]
+
+                    Nothing ->
+                        []
+               )
+        )
 
 
 staleText : T -> Int -> FM.NodeInfo -> Maybe String
@@ -1697,7 +1718,11 @@ scene t m s now canOpenBank =
         , Scene.cable { id = "srne-ecoflow", d = "M1220 450 H1110 V640 H940", watts = m.srneToEcoflow, kind = Dc, reverse = False, label = Just ( 1110, 545 ) }
         , Scene.cable { id = "ecoflow-network", d = "M940 735 H1010", watts = m.ecoflowToNetwork, kind = Network, reverse = False, label = Just ( 975, 700 ) }
         , Svg.path [ SA.d "M720 775 V795", SA.stroke "#2b2e33", SA.strokeWidth "8", SA.strokeLinecap "round" ] []
-        , Scene.felicityInverter 295 300 m.sunToFelicity mainSoc
+        , if m.felicity.node.id /= Nothing || m.plug24.node.id /= Nothing then
+            clickable Controls.FelicityKind (t "energyflow.controls.openFelicity" []) ( 470, 305 ) False (Scene.felicityInverter 295 300 m.sunToFelicity mainSoc)
+
+          else
+            Scene.felicityInverter 295 300 m.sunToFelicity mainSoc
         , Scene.mainRack4 295 640 mainSoc m.felicity.batteryState
         , Scene.house 690 290 m.felicityToHouse
         , case m.ecoflow.node.id of
@@ -1728,7 +1753,21 @@ scene t m s now canOpenBank =
           else
             bankDrawing
         , Scene.network 1000 680 m.ecoflowToNetwork
-        , Scene.smartPlug 900 1000 m.plug24On
+        , case m.plug24.node.id of
+            Just _ ->
+                clickableWith "ef-open-plug24"
+                    Controls.FelicityKind
+                    (t "energyflow.controls.openPlug24" [])
+                    Nothing
+                    False
+                    (Svg.g []
+                        [ Scene.smartPlug 900 1000 m.plug24On
+                        , Svg.rect [ SA.x "700", SA.y "1022", SA.width "400", SA.height "34", SA.fill "transparent" ] []
+                        ]
+                    )
+
+            Nothing ->
+                Scene.smartPlug 900 1000 m.plug24On
         , Scene.label
             (lbl "label-sun" 40 196 220 (t "energyflow.label.sun" []) (Fmt.watts sunW)
                 |> (\l -> { l | sub = Just (sunSub t m), tone = Just "tone-sun" })
@@ -1846,6 +1885,35 @@ type alias Readout =
     }
 
 
+{-| The Felicity's live numbers at the top of its popover. -}
+felicityInfo : T -> FlowModel -> StorageRuntime -> Int -> List (Html msg)
+felicityInfo t m storage now =
+    let
+        fact tid label value =
+            div [] [ Html.dt [] [ text label ], Html.dd [ testid tid ] [ text value ] ]
+
+        battery =
+            pct (orMaybe (storage.banks.main |> Maybe.andThen .socPct) m.felicity.soc)
+                ++ " · "
+                ++ batteryWords t m.felicity.batteryState m.felicityToBattery
+    in
+    [ Html.dl [ class "efc-facts" ]
+        (List.concat
+            [ [ fact "efc-felicity-pv" (t "energyflow.label.sun" []) (Fmt.watts m.sunToFelicity)
+              , fact "efc-felicity-acout" (t "energyflow.label.acOut" []) (Fmt.watts m.felicity.acOut)
+              , fact "efc-felicity-battery" (t "energyflow.label.mainBattery" []) battery
+              ]
+            , case staleText t now m.felicity.node of
+                Just st ->
+                    [ p [ class "efc-muted" ] [ text st ] ]
+
+                Nothing ->
+                    []
+            ]
+        )
+    ]
+
+
 phoneReadouts : T -> FlowModel -> StorageRuntime -> Int -> Html Msg
 phoneReadouts t m s now =
     let
@@ -1875,7 +1943,33 @@ phoneReadouts t m s now =
                 )
                 |> (\it -> { it | sub = Just (b24Sub t m b24Disconnected), tone = Just (b24Tone m b24Disconnected) })
             , item "felicity" (t "energyflow.label.inverter" []) (Fmt.watts m.felicity.acOut)
-                |> (\it -> { it | sub = Just (t "energyflow.label.acOut" []), stale = staleText t now m.felicity.node })
+                |> (\it ->
+                        { it
+                            | sub =
+                                Just
+                                    (case m.plug24.node.id of
+                                        Just _ ->
+                                            t "energyflow.label.acOut" []
+                                                ++ " · 24V "
+                                                ++ (if m.plug24On then
+                                                        "ON"
+
+                                                    else
+                                                        "OFF"
+                                                   )
+
+                                        Nothing ->
+                                            t "energyflow.label.acOut" []
+                                    )
+                            , stale = staleText t now m.felicity.node
+                            , open =
+                                if m.felicity.node.id /= Nothing || m.plug24.node.id /= Nothing then
+                                    Just Controls.FelicityKind
+
+                                else
+                                    Nothing
+                        }
+                   )
             , item "srne" (t "energyflow.label.srne" []) (Fmt.watts m.sunToSrne)
                 |> (\it ->
                         { it
@@ -2149,7 +2243,14 @@ viewReady shared model t locale zone now latest devices =
                          ]
                             ++ (case model.control of
                                     Just c ->
-                                        [ Html.map ControlMsg (Controls.view shared c) ]
+                                        [ Html.map ControlMsg
+                                            (if c.kind == Controls.FelicityKind then
+                                                Controls.viewWith shared (felicityInfo t m storage now) c
+
+                                             else
+                                                Controls.view shared c
+                                            )
+                                        ]
 
                                     Nothing ->
                                         []

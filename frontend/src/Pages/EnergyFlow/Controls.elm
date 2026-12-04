@@ -7,11 +7,14 @@ module Pages.EnergyFlow.Controls exposing
     , subscriptions
     , update
     , view
+    , viewWith
     )
 
 {-| Quick-control popover for the SRNE (health, restart, load output, battery
-protection settings) and the EcoFlow (charging and output settings). The
-EcoFlow AC output is deliberately not offered: it powers the network.
+protection settings), the EcoFlow (charging and output settings) and the
+Felicity (its live numbers plus the on/off of the smart plug that feeds the
+24 V charger from its AC output, "Felicity Sistema 24v"). The EcoFlow AC
+output is deliberately not offered: it powers the network.
 -}
 
 import Api
@@ -34,6 +37,7 @@ import Task
 type Kind
     = SrneKind
     | EcoKind
+    | FelicityKind
 
 
 kindName : Kind -> String
@@ -44,6 +48,9 @@ kindName k =
 
         EcoKind ->
             "eco"
+
+        FelicityKind ->
+            "felicity"
 
 
 type alias HealthView =
@@ -79,7 +86,16 @@ type alias CState =
     , minDischargeSoc : Maybe Float
     , carPort : Maybe Bool
     , usb : Maybe Bool
+    , switch : Maybe Bool
+    , powerW : Maybe Float
+    , name : Maybe String
     }
+
+
+{-| The Felicity popover without a 24 V plug: nothing to load, only the inverter's numbers. -}
+emptyState : CState
+emptyState =
+    CState Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing
 
 
 type StatusState
@@ -130,12 +146,22 @@ type alias Model =
     }
 
 
+{-| For `FelicityKind` the device is the 24 V smart plug; "" when there is none. -}
 init : Kind -> String -> Bool -> ( Model, Cmd Msg )
 init kind deviceId inline =
+    let
+        noPlug =
+            kind == FelicityKind && deviceId == ""
+    in
     ( { kind = kind
       , deviceId = deviceId
       , inline = inline
-      , state = Nothing
+      , state =
+            if noPlug then
+                Just emptyState
+
+            else
+                Nothing
       , before = Nothing
       , loadError = Nothing
       , status = Nothing
@@ -149,7 +175,11 @@ init kind deviceId inline =
       , pending = Nothing
       , seq = 0
       }
-    , load deviceId Loaded
+    , if noPlug then
+        Cmd.none
+
+      else
+        load deviceId Loaded
     )
 
 
@@ -187,6 +217,9 @@ stateDecoder =
         |> andMap (opt "minDischargeSoc" D.float)
         |> andMap (opt "carPort" D.bool)
         |> andMap (opt "usb" D.bool)
+        |> andMap (opt "switch" D.bool)
+        |> andMap (opt "powerW" D.float)
+        |> andMap (opt "name" D.string)
 
 
 andMap : D.Decoder a -> D.Decoder (a -> b) -> D.Decoder b
@@ -356,6 +389,9 @@ update shared msg model =
 
                         "usb" ->
                             { s | usb = Just on }
+
+                        "plug24" ->
+                            { s | switch = Just on }
 
                         _ ->
                             s
@@ -877,6 +913,9 @@ placement kind =
         EcoKind ->
             [ style "left" (String.fromFloat ((950 / 1600) * 100) ++ "%"), style "top" (String.fromFloat ((470 / 1080) * 100) ++ "%") ]
 
+        FelicityKind ->
+            [ style "left" (String.fromFloat ((490 / 1600) * 100) ++ "%"), style "top" (String.fromFloat ((300 / 1080) * 100) ++ "%") ]
+
 
 acSteps : List Float
 acSteps =
@@ -885,6 +924,12 @@ acSteps =
 
 view : Shared -> Model -> Html Msg
 view shared model =
+    viewWith shared [] model
+
+
+{-| `info`: read-only lines shown under the title (the Felicity's live numbers). -}
+viewWith : Shared -> List (Html Msg) -> Model -> Html Msg
+viewWith shared info model =
     let
         t k =
             Shared.t shared k
@@ -896,6 +941,9 @@ view shared model =
 
                 EcoKind ->
                     t "energyflow.controls.ecoTitle"
+
+                FelicityKind ->
+                    t "energyflow.controls.felicityTitle"
 
         mark key =
             case model.status of
@@ -945,6 +993,11 @@ view shared model =
                     , button [ type_ "button", class "efc-close", onClick Close, attribute "aria-label" (t "energyflow.controls.close"), testid "efc-close" ] [ text "×" ]
                     ]
               ]
+            , if model.kind == FelicityKind && not (List.isEmpty info) then
+                [ div [ class "efc-info", testid "efc-felicity-info" ] info ]
+
+              else
+                []
             , case model.loadError of
                 Just err ->
                     [ div [ class "efc-error", testid "efc-load-error" ]
@@ -969,6 +1022,35 @@ view shared model =
               else
                 []
             , case ( model.state, model.kind ) of
+                ( Just s, FelicityKind ) ->
+                    if model.deviceId == "" then
+                        [ p [ class "efc-note", testid "efc-plug24-none" ] [ text (t "energyflow.controls.plug24None") ] ]
+
+                    else
+                        [ div [ class "efc-rows" ]
+                            [ toggle shared
+                                "plug24"
+                                (Maybe.withDefault (t "energyflow.controls.plug24") s.name)
+                                (Just
+                                    (case ( s.switch, s.powerW ) of
+                                        ( Just True, Just w ) ->
+                                            if w > 5 then
+                                                Shared.tv shared "energyflow.controls.plug24Drawing" [ ( "w", String.fromInt (round w) ) ]
+
+                                            else
+                                                t "energyflow.controls.plug24Hint"
+
+                                        _ ->
+                                            t "energyflow.controls.plug24Hint"
+                                    )
+                                )
+                                s.switch
+                                (busy "plug24")
+                                (mark "plug24")
+                                "switch_1"
+                            ]
+                        ]
+
                 ( Just s, SrneKind ) ->
                     [ healthBlock shared model s.health
                     , div [ class "efc-rows" ]

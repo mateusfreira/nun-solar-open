@@ -676,5 +676,12 @@
   "nav.settings.desc": "Configuration",
   "nav.adddevices.label": "Add devices",
   "nav.status.connected": "Connected",
-  "nav.status.reconnecting": "Reconnecting..."
+  "nav.status.reconnecting": "Reconnecting...",
+  "energyflow.controls.openFelicity": "Felicity controls",
+  "energyflow.controls.openPlug24": "Turn the 24V system on or off",
+  "energyflow.controls.felicityTitle": "Felicity · 48V",
+  "energyflow.controls.plug24": "24V system",
+  "energyflow.controls.plug24Hint": "The plug that powers the 24 V bank charger from the Felicity's AC output.",
+  "energyflow.controls.plug24Drawing": "Charging the 24 V bank: {w} W from the Felicity.",
+  "energyflow.controls.plug24None": "No 24V system plug added."
 }
