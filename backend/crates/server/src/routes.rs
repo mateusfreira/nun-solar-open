@@ -85,6 +85,7 @@ pub fn api<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .merge(crate::routes_cameras::router())
         .merge(crate::routes_cast::router())
         .merge(crate::routes_assistant::router())
+        .merge(crate::routes_offgrid::router())
 }
 
 // ── System ───────────────────────────────────────────────────────────────

@@ -255,6 +255,9 @@ labelFor i18n tab =
     if tab == AddDevice then
         Just (navText i18n "nav.adddevices.label" "Add devices")
 
+    else if tab == OffGrid then
+        Just (navText i18n "offgrid.title" "Off-grid Start")
+
     else
         navGroups |> List.concatMap Tuple.second |> List.filter (\i -> i.tab == tab) |> List.head |> Maybe.map (navLabel i18n)
 
@@ -902,7 +905,7 @@ navButton : Model -> NavItem -> Html Msg
 navButton model item =
     let
         active =
-            model.tab == item.tab || (item.tab == Devices && model.tab == AddDevice)
+            model.tab == item.tab || (item.tab == Devices && model.tab == AddDevice) || (item.tab == Planner && model.tab == OffGrid)
     in
     button
         ([ classList [ ( "sidebar-item", True ), ( "active", active ) ]

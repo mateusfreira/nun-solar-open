@@ -2039,6 +2039,13 @@ select.dm-input {
 .efc-popover.efc-inline { position: static !important; width: auto !important; max-height: none; box-shadow: none; padding: 8px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; }
 .efh-popup.dad { max-height: 90vh; overflow-y: auto; }
 
+/* ── Collapsed sidebar (desktop): the same stacked toggles as the narrow rail ── */
+.sidebar.collapsed .sidebar-footer { padding: 8px 4px; }
+.sidebar.collapsed .sidebar-footer .locale-toggle,
+.sidebar.collapsed .sidebar-footer .theme-toggle { flex-direction: column; align-items: stretch; width: 100%; box-sizing: border-box; }
+.sidebar.collapsed .sidebar-footer .locale-toggle button,
+.sidebar.collapsed .sidebar-footer .theme-toggle button { padding: 4px 0 !important; min-height: 28px; min-width: 0; }
+
 /* ── Narrow sidebar rail (tablet + phone): stack the footer toggles so they fit the rail ── */
 @media (max-width: 768px) {
   .sidebar-footer { padding: 8px 2px; }

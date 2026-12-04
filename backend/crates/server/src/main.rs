@@ -15,6 +15,7 @@ mod routes_library;
 mod routes_cameras;
 mod routes_cast;
 mod routes_assistant;
+mod routes_offgrid;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

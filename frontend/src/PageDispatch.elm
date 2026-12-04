@@ -9,6 +9,7 @@ import Pages.Dashboard
 import Pages.Central
 import Pages.DeviceMap
 import Pages.Planner
+import Pages.OffGrid
 import Pages.TvCast
 import Pages.GettingStarted
 import Pages.Devices
@@ -29,6 +30,7 @@ type PageModel
     | CentralPage Pages.Central.Model
     | DeviceMapPage Pages.DeviceMap.Model
     | PlannerPage Pages.Planner.Model
+    | OffGridPage Pages.OffGrid.Model
     | TvCastPage Pages.TvCast.Model
     | GettingStartedPage Pages.GettingStarted.Model
     | DevicesPage Pages.Devices.Model
@@ -47,6 +49,7 @@ type PageMsg
     | CentralMsg Pages.Central.Msg
     | DeviceMapMsg Pages.DeviceMap.Msg
     | PlannerMsg Pages.Planner.Msg
+    | OffGridMsg Pages.OffGrid.Msg
     | TvCastMsg Pages.TvCast.Msg
     | GettingStartedMsg Pages.GettingStarted.Msg
     | DevicesMsg Pages.Devices.Msg
@@ -80,6 +83,9 @@ initPage shared isTv tab =
 
             Planner ->
                 Pages.Planner.init shared |> Tuple.mapBoth PlannerPage (Cmd.map PlannerMsg)
+
+            OffGrid ->
+                Pages.OffGrid.init shared |> Tuple.mapBoth OffGridPage (Cmd.map OffGridMsg)
 
             TvCast ->
                 Pages.TvCast.init shared |> Tuple.mapBoth TvCastPage (Cmd.map TvCastMsg)
@@ -126,6 +132,9 @@ updatePage shared msg page =
 
         ( PlannerMsg m, PlannerPage pm ) ->
             Pages.Planner.update shared m pm |> wrap3 PlannerPage PlannerMsg
+
+        ( OffGridMsg m, OffGridPage pm ) ->
+            Pages.OffGrid.update shared m pm |> wrap3 OffGridPage OffGridMsg
 
         ( TvCastMsg m, TvCastPage pm ) ->
             Pages.TvCast.update shared m pm |> wrap3 TvCastPage TvCastMsg
@@ -184,6 +193,9 @@ viewPage shared page =
         PlannerPage m ->
             Html.map PlannerMsg (Pages.Planner.view shared m)
 
+        OffGridPage m ->
+            Html.map OffGridMsg (Pages.OffGrid.view shared m)
+
         TvCastPage m ->
             Html.map TvCastMsg (Pages.TvCast.view shared m)
 
@@ -233,6 +245,9 @@ subsPage shared page =
         PlannerPage m ->
             Sub.map PlannerMsg (Pages.Planner.subscriptions shared m)
 
+        OffGridPage m ->
+            Sub.map OffGridMsg (Pages.OffGrid.subscriptions shared m)
+
         TvCastPage m ->
             Sub.map TvCastMsg (Pages.TvCast.subscriptions shared m)
 
@@ -281,6 +296,9 @@ eventPage e page =
 
         PlannerPage _ ->
             Pages.Planner.onEvent e |> Maybe.map PlannerMsg
+
+        OffGridPage _ ->
+            Pages.OffGrid.onEvent e |> Maybe.map OffGridMsg
 
         TvCastPage _ ->
             Pages.TvCast.onEvent e |> Maybe.map TvCastMsg
