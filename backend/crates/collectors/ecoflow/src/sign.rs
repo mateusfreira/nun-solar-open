@@ -90,9 +90,9 @@ mod tests {
 
     #[test]
     fn set_quota_signature_is_hmac_of_flattened_sorted_body() {
-        let body = json!({"sn":"HW11ZCH4SF6K0047","moduleType":1,"operateType":"silentMode","params":{"enabled":1}});
+        let body = json!({"sn":"EF00TESTSERIAL01","moduleType":1,"operateType":"silentMode","params":{"enabled":1}});
         let p = build_sign_params(Some(&body));
-        assert_eq!(p, "moduleType=1&operateType=silentMode&params.enabled=1&sn=HW11ZCH4SF6K0047");
+        assert_eq!(p, "moduleType=1&operateType=silentMode&params.enabled=1&sn=EF00TESTSERIAL01");
         let s = sign(&p, AK, SK, "abc123", "1700000000000");
         assert_eq!(s, hmac_hex(SK, &format!("{p}&accessKey={AK}&nonce=abc123&timestamp=1700000000000")));
         // Not the old (broken) signature over the auth params only.

@@ -14,6 +14,7 @@ import Http
 import Json.Decode as D
 import Pages.Planner.Chart as Chart
 import Pages.Planner.Simulator as Sim exposing (DayTimeline, TimelinePoint)
+import Pages.PlannerTabs as PlannerTabs
 import Process
 import Shared exposing (Effect, Event, Shared, testid)
 import Task
@@ -444,12 +445,18 @@ onEvent _ =
 
 view : Shared -> Model -> Html Msg
 view shared model =
-    case cloudDevice shared of
-        Nothing ->
-            div [ class "loading" ] [ text "No Felicity cloud device configured. Add one in Devices." ]
+    div []
+        [ PlannerTabs.view shared False
+        , case cloudDevice shared of
+            Nothing ->
+                div [ class "loading" ]
+                    [ text "No Felicity cloud device configured. Add one in Devices."
+                    , Html.p [] [ Html.a [ HA.href "/planner/off-grid", testid "planner-offgrid-cta" ] [ text "🌱 Planning a new system? Try Off-grid Start →" ] ]
+                    ]
 
-        Just _ ->
-            planner shared model
+            Just _ ->
+                planner shared model
+        ]
 
 
 activePreset : Shared -> Model -> String

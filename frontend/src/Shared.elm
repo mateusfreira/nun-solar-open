@@ -40,6 +40,7 @@ type alias Shared =
     , theme : String
     , url : Url
     , storage : List ( String, String )
+    , standalone : Bool -- the public Off-grid Start page, without the NunSolar app around it
     }
 
 

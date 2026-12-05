@@ -1,0 +1,21 @@
+/* The public Off-grid Start page (offgrid.html): a slim bar instead of the app's sidebar. */
+.og-sa { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg-primary); color: var(--text-primary); }
+.og-sa-bar {
+  position: sticky; top: 0; z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px clamp(12px, 3vw, 32px); background: var(--bg-secondary); border-bottom: 1px solid var(--border);
+}
+.og-sa-brand { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.og-sa-brand strong { color: var(--accent-solar); }
+.og-sa-title { color: var(--text-primary); }
+.og-sa-tools { display: flex; gap: 10px; }
+.og-sa-group { display: flex; gap: 2px; padding: 2px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-primary); }
+.og-sa-pill {
+  border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; font-weight: 700;
+  padding: 4px 10px; border-radius: 999px; cursor: pointer;
+}
+.og-sa-pill.is-on { background: var(--accent-solar); color: #111827; }
+.og-sa-main { flex: 1; width: 100%; max-width: 1400px; margin: 0 auto; padding: clamp(12px, 3vw, 28px); box-sizing: border-box; }
+.og-sa-foot { padding: 16px clamp(12px, 3vw, 32px) 28px; text-align: center; font-size: 12px; color: var(--text-secondary); }
+@media (max-width: 560px) { .og-sa-title { display: none; } }
+/* things scrolled into view are not hidden under the sticky bar */
+html:has(.og-sa) { scroll-padding-top: 64px; }

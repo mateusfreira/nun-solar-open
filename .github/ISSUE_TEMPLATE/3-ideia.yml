@@ -1,0 +1,41 @@
+name: 💡 Pedir uma melhoria
+description: Uma ideia para o planejador ficar mais útil para você.
+title: "Ideia: "
+labels: ["ideia"]
+body:
+  - type: markdown
+    attributes:
+      value: "Obrigado pela ideia! Conte o que você quer conseguir fazer, não só o botão que falta: assim dá para achar a melhor solução."
+  - type: textarea
+    id: objetivo
+    attributes:
+      label: O que você quer conseguir fazer?
+      placeholder: "Ex.: comparar um sistema com e sem bateria de lítio"
+    validations:
+      required: true
+  - type: textarea
+    id: caso
+    attributes:
+      label: Por quê? Qual é o seu caso?
+      placeholder: "Ex.: moro no sítio, a luz cai toda semana e quero saber quanto custa ficar 2 dias sem rede"
+    validations:
+      required: true
+  - type: textarea
+    id: como
+    attributes:
+      label: Como você imagina? (opcional)
+      description: Um desenho ou print de outro site ajuda (arraste a imagem para esta caixa).
+  - type: dropdown
+    id: etapa
+    attributes:
+      label: Em que parte do planejador?
+      options:
+        - Contas de luz
+        - Sua casa / tomadas
+        - Sol da sua cidade
+        - Orçamento
+        - Painéis
+        - Inversor
+        - Baterias
+        - Plano / lista de compras
+        - Uma parte nova

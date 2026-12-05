@@ -11,6 +11,7 @@ type Tab
     | Central
     | DeviceMap
     | Planner
+    | OffGrid
     | TvCast
     | GettingStarted
     | Devices
@@ -24,7 +25,7 @@ type Tab
 
 all : List Tab
 all =
-    [ EnergyFlow, Dashboard, Central, DeviceMap, Planner, TvCast, GettingStarted, Devices, AddDevice, Library, Cameras, Rules, Events, Settings ]
+    [ EnergyFlow, Dashboard, Central, DeviceMap, Planner, OffGrid, TvCast, GettingStarted, Devices, AddDevice, Library, Cameras, Rules, Events, Settings ]
 
 
 toPath : Tab -> String
@@ -44,6 +45,9 @@ toPath tab =
 
         Planner ->
             "/planner"
+
+        OffGrid ->
+            "/planner/off-grid"
 
         TvCast ->
             "/tv-cast"

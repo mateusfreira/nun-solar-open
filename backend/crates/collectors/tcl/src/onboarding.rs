@@ -101,7 +101,7 @@ mod tests {
     const T: Duration = Duration::from_secs(5);
 
     fn list() -> Vec<TclDevice> {
-        vec![TclDevice { device_id: "Dd8eHgTAAAE".into(), name: "Bedroom".into(), category: Some("AC".into()), product_key: Some("pk1".into()), is_online: true }]
+        vec![TclDevice { device_id: "tcl-test-ac-1".into(), name: "Bedroom".into(), category: Some("AC".into()), product_key: Some("pk1".into()), is_online: true }]
     }
     fn account() -> Option<(String, String)> {
         Some(("ana@example.com".into(), "tcl-pass".into()))
@@ -114,8 +114,8 @@ mod tests {
         let (label, items) = connect(&*h, account(), &[other], T, |_, _| async { Ok(list()) }).await.unwrap();
         assert_eq!(label, "ana@example.com");
         let f = &items[0];
-        assert_eq!((f.external_id.as_str(), f.name.as_str(), f.online, f.existing.is_some()), ("Dd8eHgTAAAE", "Bedroom", Some(true), false));
-        assert_eq!(f.connection_info, json!({"type":"tcl_cloud","deviceId":"Dd8eHgTAAAE","productKey":"pk1"}));
+        assert_eq!((f.external_id.as_str(), f.name.as_str(), f.online, f.existing.is_some()), ("tcl-test-ac-1", "Bedroom", Some(true), false));
+        assert_eq!(f.connection_info, json!({"type":"tcl_cloud","deviceId":"tcl-test-ac-1","productKey":"pk1"}));
         let s = h.settings();
         assert_eq!((s["tcl_username"].as_str(), s["tcl_password"].as_str()), ("ana@example.com", "tcl-pass"));
         assert_eq!(state(&*h), (true, Some("ana@example.com".into())));

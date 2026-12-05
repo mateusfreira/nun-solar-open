@@ -1,0 +1,62 @@
+name: 🐞 Algo deu errado
+description: Uma conta errada, um botão que não funciona, uma tela quebrada no celular.
+title: "Problema: "
+labels: ["problema"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por avisar! Quanto mais detalhes, mais rápido eu consigo arrumar.
+        **Não coloque dados pessoais** (nome, endereço, número da conta de luz). Se mandar foto da conta, cubra esses dados.
+  - type: dropdown
+    id: etapa
+    attributes:
+      label: Em que parte aconteceu?
+      options:
+        - Contas de luz
+        - Sua casa / tomadas
+        - Sol da sua cidade
+        - Orçamento
+        - Painéis
+        - Inversor
+        - Baterias
+        - Plano / lista de compras
+        - Outra / não sei
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: O que você fez?
+      description: Os passos, um por linha, para eu conseguir repetir.
+      placeholder: |
+        1. Coloquei 3 contas de 300 kWh
+        2. Escolhi "As duas" nas tomadas
+        3. Fui para o inversor
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: O que você esperava?
+    validations:
+      required: true
+  - type: textarea
+    id: aconteceu
+    attributes:
+      label: O que aconteceu?
+      description: Se puder, cole um print aqui (arraste a imagem para esta caixa).
+    validations:
+      required: true
+  - type: input
+    id: aparelho
+    attributes:
+      label: Aparelho e navegador
+      placeholder: "iPhone 13, Safari / Windows, Chrome"
+  - type: checkboxes
+    id: privacidade
+    attributes:
+      label: Antes de enviar
+      options:
+        - label: Não coloquei dados pessoais (nome, endereço, número da conta de luz).
+          required: true

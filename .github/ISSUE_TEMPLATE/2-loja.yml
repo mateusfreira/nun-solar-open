@@ -1,0 +1,76 @@
+name: 🏪 Sugerir uma loja ou um preço melhor
+description: Achou mais barato, ou conhece uma loja de confiança? Me conte para eu colocar na lista.
+title: "Loja: "
+labels: ["loja"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Valeu! Eu confiro o anúncio antes de colocar no planejador.
+        Copie os dados **do anúncio ou da ficha técnica**, sem chutar: garantia e especificações erradas fazem as pessoas comprarem errado.
+  - type: input
+    id: loja
+    attributes:
+      label: Nome da loja
+      placeholder: "Ex.: Minha Casa Solar, Mercado Livre (vendedor X)"
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link do produto
+      placeholder: "https://..."
+    validations:
+      required: true
+  - type: dropdown
+    id: tipo
+    attributes:
+      label: O que é?
+      options:
+        - Painel
+        - Inversor
+        - Bateria
+        - Estação de energia (power station)
+        - Kit
+        - Outro
+    validations:
+      required: true
+  - type: input
+    id: modelo
+    attributes:
+      label: Marca e modelo
+      placeholder: "Ex.: Felicity IVEM5048-LV, painel Ronma 585 W"
+    validations:
+      required: true
+  - type: input
+    id: preco
+    attributes:
+      label: Preço e quando você viu
+      placeholder: "Ex.: R$ 4.290 no PIX, 05/12/2026"
+    validations:
+      required: true
+  - type: input
+    id: garantia
+    attributes:
+      label: Garantia (como está no anúncio)
+      placeholder: "Ex.: 5 anos de fábrica. Se não diz, deixe em branco."
+  - type: input
+    id: entrega
+    attributes:
+      label: Para onde entrega / frete
+      placeholder: "Ex.: todo o Brasil, frete grátis no Sudeste"
+  - type: textarea
+    id: porque
+    attributes:
+      label: Por que você recomenda? (opcional)
+      description: Atendimento, suporte, entrega rápida, já comprou lá...
+  - type: dropdown
+    id: relacao
+    attributes:
+      label: Você tem alguma relação com a loja?
+      description: Pode sugerir sua própria loja, só precisa avisar.
+      options:
+        - Não, sou cliente / achei o anúncio
+        - Sim, trabalho ou vendo lá
+    validations:
+      required: true

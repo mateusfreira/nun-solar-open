@@ -92,6 +92,20 @@ impl Config {
         Ok(cfg)
     }
 
+    /// NunDB secrets still at their published defaults (`nun-pwd` and the
+    /// like). The reader login is left out: the browser receives it anyway.
+    pub fn default_nundb_secrets(&self) -> Vec<&'static str> {
+        let (n, d) = (&self.nundb, NunDbConfig::default());
+        [
+            ("NUNDB_ADMIN_PASSWORD", n.admin_password == d.admin_password),
+            ("NUNDB_DB_TOKEN", n.db_token == d.db_token),
+            ("NUNDB_WRITER_PASSWORD", n.writer_password == d.writer_password),
+        ]
+        .into_iter()
+        .filter_map(|(k, same)| same.then_some(k))
+        .collect()
+    }
+
     pub fn from_file(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
@@ -176,6 +190,15 @@ mod tests {
         assert_eq!(cfg.server.port, 3099);
         assert!(cfg.demo.enabled);
         assert_eq!(cfg.nundb.url, "ws://db:3012");
+    }
+
+    #[test]
+    fn flags_nundb_secrets_left_at_their_defaults() {
+        let mut cfg = Config::default();
+        assert_eq!(cfg.default_nundb_secrets(), ["NUNDB_ADMIN_PASSWORD", "NUNDB_DB_TOKEN", "NUNDB_WRITER_PASSWORD"]);
+        let vars: HashMap<&str, &str> = [("NUNDB_ADMIN_PASSWORD", "s3cret"), ("NUNDB_DB_TOKEN", "t0ken")].into();
+        cfg.apply_env(|k| vars.get(k).map(|v| v.to_string()));
+        assert_eq!(cfg.default_nundb_secrets(), ["NUNDB_WRITER_PASSWORD"]);
     }
 
     #[test]

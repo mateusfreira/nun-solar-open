@@ -165,8 +165,8 @@ mod tests {
     fn set_quota_body_has_top_level_shape() {
         let c = EcoFlowCommand::new(1, "silentMode", json!({"enabled": 1}));
         assert_eq!(
-            set_quota_body("HW11ZCH4SF6K0047", &c),
-            json!({"sn":"HW11ZCH4SF6K0047","moduleType":1,"operateType":"silentMode","params":{"enabled":1}})
+            set_quota_body("EF00TESTSERIAL01", &c),
+            json!({"sn":"EF00TESTSERIAL01","moduleType":1,"operateType":"silentMode","params":{"enabled":1}})
         );
     }
 
