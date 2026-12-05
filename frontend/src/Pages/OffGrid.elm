@@ -25,6 +25,7 @@ import Pages.OffGrid.Sim as Sim
 import Pages.PlannerTabs as PlannerTabs
 import Ports
 import Process
+import Regex
 import Shared exposing (Effect, Shared, testid)
 import Svg exposing (g, rect, svg, text_)
 import Svg.Attributes as A
@@ -2071,6 +2072,65 @@ tr shared key english =
 trv : Shared -> String -> String -> List ( String, String ) -> String
 trv shared key english vars =
     List.foldl (\( k, v ) acc -> String.replace ("{" ++ k ++ "}") v acc) (tr shared key english) vars
+        |> singular
+
+
+{-| "1 painéis" → "1 painel": the texts say a count in the plural; one is singular.
+-}
+singular : String -> String
+singular =
+    Regex.replace oneOf
+        (\m ->
+            case m.submatches of
+                [ before, Just word ] ->
+                    Maybe.withDefault "" before ++ "1 " ++ singularWord word
+
+                _ ->
+                    m.match
+        )
+
+
+oneOf : Regex.Regex
+oneOf =
+    Regex.fromString "(^|[^0-9.,])1 (painéis|baterias|panels|batteries|inversores|inverters|meses|months|dias|days)\\b"
+        |> Maybe.withDefault Regex.never
+
+
+singularWord : String -> String
+singularWord w =
+    case w of
+        "painéis" ->
+            "painel"
+
+        "baterias" ->
+            "bateria"
+
+        "panels" ->
+            "panel"
+
+        "batteries" ->
+            "battery"
+
+        "inversores" ->
+            "inversor"
+
+        "inverters" ->
+            "inverter"
+
+        "meses" ->
+            "mês"
+
+        "months" ->
+            "month"
+
+        "dias" ->
+            "dia"
+
+        "days" ->
+            "day"
+
+        _ ->
+            w
 
 
 isPt : Shared -> Bool
