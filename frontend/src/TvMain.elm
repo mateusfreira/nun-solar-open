@@ -85,6 +85,7 @@ init raw =
             , theme = Dict.get "nunsolar-theme" storage |> Maybe.withDefault "dark"
             , url = url
             , storage = Dict.toList storage
+            , standalone = False
             }
 
         ( page, cmd ) =

@@ -13,7 +13,7 @@
 .og-title { font-size: 24px; }
 .og-sub { color: var(--text-secondary); margin-top: 4px; }
 
-.og-stepper { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.og-stepper { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .og-step {
   display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px;
   background: var(--bg-secondary); border: 1px solid var(--border); color: var(--text-secondary);
@@ -233,7 +233,7 @@ og-house-3d canvas { outline: none; }
 @media (max-width: 900px) {
   .og-layout { grid-template-columns: 1fr; }
   .og-left { position: static; }
-  .og-stepper { grid-template-columns: repeat(3, 1fr); }
+  .og-stepper { grid-template-columns: repeat(2, 1fr); }
   .og-step-name { font-size: 12px; }
   .og-grid3, .og-grid4 { grid-template-columns: 1fr 1fr; }
   .og-inverter-row { grid-template-columns: 1fr auto 1fr auto; }
@@ -243,9 +243,8 @@ og-house-3d canvas { outline: none; }
   .og-bill-tag { top: 8px; left: 8px; padding: 5px 10px 6px; min-width: 0; }
   .og-bill-tag .og-tag-value { font-size: 15px; }
   .og-icons { left: 8px; bottom: 8px; font-size: 17px; }
-  .og-stepper { grid-template-columns: repeat(7, 1fr); }
-  .og-step { justify-content: center; padding: 8px 4px; }
-  .og-step-name { display: none; }
+  .og-stepper { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .og-step { padding: 8px 10px; min-height: 44px; }
   .og-grid2, .og-grid3, .og-grid4 { grid-template-columns: 1fr; }
   .og-bill-row { grid-template-columns: 1.2fr 1fr 1fr 28px; gap: 4px; }
 }
@@ -264,15 +263,35 @@ og-house-3d canvas { outline: none; }
 .og-pick-price { font-size: 15px; }
 .og-pick-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--accent-solar); border: 1px solid rgba(245,158,11,.5); border-radius: 999px; padding: 1px 7px; margin-top: 3px; }
 .og-pick-tag.is-stock { color: var(--accent-battery); border-color: rgba(34,197,94,.5); }
+/* warranty: its own label (shield, square corners, tinted), stronger the longer it is */
+.og-warranty { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 2px 8px; margin-top: 4px; border: 1px solid transparent; }
+.og-warranty.is-long { color: #fff; background: #15803d; border-color: #15803d; }
+.og-warranty.is-mid { color: #166534; background: rgba(34,197,94,.14); border-color: rgba(34,197,94,.55); }
+.og-warranty.is-short { color: #92400e; background: rgba(245,158,11,.14); border-color: rgba(245,158,11,.55); font-weight: 600; }
+.og-warranty.is-unknown { color: var(--text-secondary); background: rgba(148,163,184,.14); border-color: rgba(148,163,184,.45); border-style: dashed; font-weight: 600; }
+[data-theme="dark"] .og-warranty.is-mid, :root:not([data-theme="light"]) .og-warranty.is-mid { color: #86efac; }
+[data-theme="dark"] .og-warranty.is-short, :root:not([data-theme="light"]) .og-warranty.is-short { color: #fcd34d; }
+.og-best-value { align-self: flex-start; font-size: 11px; font-weight: 700; color: #a16207; background: rgba(250,204,21,.18); border: 1px solid rgba(234,179,8,.6); border-radius: 999px; padding: 1px 8px; margin-top: 4px; }
+[data-theme="dark"] .og-best-value, :root:not([data-theme="light"]) .og-best-value { color: #fde047; }
+.og-shop-name .og-warranty { margin-top: 0; }
 .og-pick-link { font-size: 12px; font-weight: 600; color: var(--accent-grid); text-decoration: none; padding: 0 12px 10px; }
 .og-pick-link:hover { text-decoration: underline; }
-.og-disclaimer {
-  padding: 14px 16px; border-radius: 12px; border: 2px dashed rgba(34,197,94,.65); background: rgba(34,197,94,.08);
-  display: flex; flex-direction: column; gap: 4px;
+/* "Shop around": one short line; the rest opens on hover, focus or a tap. */
+.og-tip { position: relative; align-self: flex-start; max-width: 100%; }
+.og-tip-line {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; cursor: help;
+  border: 1px dashed rgba(34,197,94,.65); background: rgba(34,197,94,.08); color: inherit; font: inherit;
 }
-.og-disclaimer strong { font-size: 17px; color: var(--accent-battery); }
-.og-disclaimer p { font-size: 14px; line-height: 1.45; }
-.og-disclaimer p.og-muted { font-size: 12px; }
+.og-tip-line strong { font-size: 14px; color: var(--accent-battery); }
+.og-tip-i { font-size: 13px; color: var(--text-secondary); }
+.og-tip-more {
+  display: none; position: absolute; top: 100%; left: 0; z-index: 30; margin-top: 6px;
+  width: min(460px, 86vw); padding: 12px 14px; border-radius: 12px; flex-direction: column; gap: 6px;
+  background: var(--bg-card); border: 1px solid rgba(34,197,94,.65); box-shadow: 0 10px 28px rgba(0,0,0,.35);
+}
+.og-tip:hover .og-tip-more, .og-tip:focus-within .og-tip-more, .og-tip.is-open .og-tip-more { display: flex; }
+.og-tip-more p { font-size: 13px; line-height: 1.45; }
+.og-tip-more p.og-muted { font-size: 12px; }
 
 .og-units-box { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--bg-primary); border: 1px solid var(--border); }
 .og-units { display: flex; align-items: center; gap: 12px; }
@@ -383,3 +402,154 @@ og-house-3d canvas { outline: none; }
     transition: none !important;
   }
 }
+
+/* Start over asks first */
+.og-reset-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.og-btn-danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+
+/* Over budget (meter, level 9) */
+.og-over { margin: 6px 0 0; font-size: 12px; font-weight: 600; color: #f59e0b; }
+
+/* The shopping list: the end of the game */
+.og-shop { margin-top: 18px; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(34,197,94,.55); background: rgba(34,197,94,.06); }
+.og-shop.is-empty { border-style: dashed; background: transparent; }
+.og-shop h4 { margin: 10px 0 8px; }
+.og-shop-ready { display: flex; gap: 12px; align-items: center; }
+.og-shop-ready strong { font-size: 17px; }
+.og-shop-ready p { margin: 2px 0 0; }
+.og-shop-flag { font-size: 30px; }
+.og-shop-table { display: flex; flex-direction: column; }
+.og-shop-row { display: grid; grid-template-columns: 44px 1fr auto auto; gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--border, rgba(127,127,127,.25)); }
+.og-shop-row.is-extra { font-size: 13px; }
+.og-shop-row.is-total { border-bottom: none; font-size: 16px; }
+.og-shop-qty { font-weight: 700; }
+.og-shop-name { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.og-shop-link { font-size: 12px; font-weight: 600; }
+.og-shop-sub { text-align: right; white-space: nowrap; }
+.og-shop-unit { font-size: 12px; white-space: nowrap; }
+.og-shop-summary { font-weight: 600; margin: 8px 0; }
+.og-shop-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.og-shop-actions a.og-btn { text-decoration: none; }
+@media (max-width: 520px) {
+  .og-shop-row { grid-template-columns: 36px 1fr auto; }
+  .og-shop-unit { display: none; }
+}
+/* Print / PDF: only the list */
+@media print {
+  body.og-printing * { visibility: hidden !important; }
+  body.og-printing .og-shop, body.og-printing .og-shop * { visibility: visible !important; color: #000 !important; }
+  body.og-printing .og-shop { position: absolute; left: 0; top: 0; width: 100%; border: none; background: #fff; }
+  body.og-printing .og-shop-actions { display: none !important; }
+}
+
+/* The connection to the grid, on the outlets level */
+.og-connection { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border, rgba(127,127,127,.25)); }
+
+/* The levels inside the active step */
+.og-substeps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -4px; }
+.og-substep {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; min-height: 36px; border-radius: 999px;
+  background: transparent; border: 1px solid var(--border); color: var(--text-secondary);
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: border-color .25s, color .25s, background-color .25s, opacity .25s;
+}
+.og-substep.is-done { color: var(--text-primary); border-color: rgba(34,197,94,.5); }
+.og-substep.is-done::after { content: "✓"; color: #22c55e; font-size: 12px; }
+.og-substep.is-active { color: var(--text-primary); border-color: var(--accent-solar); background: rgba(245,158,11,.12); }
+.og-substep.is-locked { opacity: .45; cursor: not-allowed; }
+.og-substep-icon { font-size: 15px; }
+@media (max-width: 520px) {
+  .og-substeps { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .og-substep { flex: 0 0 auto; min-height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) { .og-substep { transition: none; } }
+
+/* Number boxes: the currency inside the box, what was understood under it. */
+.og-num { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.og-num-box { position: relative; display: flex; align-items: center; }
+.og-num-box.is-money input[type="text"] { padding-left: 38px; }
+.og-num-cur {
+  position: absolute; left: 10px; font-size: 13px; font-weight: 700; color: var(--accent-battery); pointer-events: none;
+}
+.og-card .og-num-box.is-bad input[type="text"], .og-card input[type="text"].is-bad { border-color: #ef4444; box-shadow: 0 0 0 2px rgba(239,68,68,.25); }
+.og-num-read { font-size: 12px; font-weight: 700; color: var(--accent-battery); }
+.og-num-bad { font-size: 12px; font-weight: 600; color: #ef4444; }
+
+/* Bills: a one-line summary; the month table opens on demand. */
+.og-bills-summary {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  padding: 10px 14px; border-radius: 12px; background: var(--bg-primary); border: 1px solid var(--border); font-weight: 600;
+}
+.og-bills-edit { display: flex; flex-direction: column; gap: 10px; }
+.og-bills-edit > .og-link { align-self: flex-start; }
+
+/* The − / + above the catalog (the same one is under it). */
+.og-top-count { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+
+/* The hints above a catalog, side by side. */
+.og-tips-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.og-tips-row .og-tip:nth-child(2) .og-tip-line { border-color: rgba(59,130,246,.55); background: rgba(59,130,246,.08); }
+.og-tips-row .og-tip:nth-child(2) .og-tip-line strong { color: var(--accent-grid); }
+.og-tips-row .og-tip:nth-child(2) .og-tip-more { border-color: rgba(59,130,246,.55); }
+.og-shop-row.is-owned .og-shop-qty { color: var(--accent-battery); }
+.og-shop-row.is-missing { border: 1px solid rgba(245,158,11,.6); border-radius: 10px; background: rgba(245,158,11,.08); padding: 8px; }
+.og-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; color: var(--text-secondary); }
+.og-check input { width: 16px; height: 16px; accent-color: var(--accent-solar); }
+
+/* ── Phones: the question first ──────────────────────────────────────────
+   iOS Safari zooms into any text box under 16px and stays zoomed (the page
+   then looks cut on the right): boxes are 16px on touch screens. The title,
+   the steps and the house shrink so the level's question is on the first
+   screen; the badges go below it. */
+@media (pointer: coarse), (max-width: 640px) {
+  .og-page input[type="text"], .og-page input[type="search"], .og-page input[type="month"],
+  .og-page input:not([type]), .og-page select, .og-page textarea { font-size: 16px; }
+}
+@media (max-width: 640px) {
+  .og-page { gap: 10px; }
+  .og-head { align-items: center; }
+  .og-title { font-size: 19px; }
+  .og-sub { display: none; }
+  .og-head .og-btn { padding: 6px 10px; font-size: 12px; }
+  .og-stepper { grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .og-step { flex-direction: column; justify-content: center; gap: 2px; padding: 6px 2px; min-height: 52px; text-align: center; }
+  .og-step-icon { font-size: 17px; }
+  .og-step-name { font-size: 10.5px; line-height: 1.15; }
+  .og-substep { min-height: 34px; padding: 4px 10px; font-size: 12px; }
+  /* the house is a strip; the meter right under it; the badges after the question */
+  .og-layout { display: flex; flex-direction: column; gap: 10px; }
+  .og-left { display: contents; }
+  .og-left > .og-scene { order: 1; }
+  .og-left > .og-meter { order: 2; padding: 10px 12px; gap: 6px; }
+  .og-right { order: 3; }
+  .og-left > .og-badges { order: 4; }
+  og-house-3d[data-ready] { height: 190px; }
+  .og-scene-svg { max-height: 190px; }
+  .og-meter-head strong { font-size: 22px; }
+  .og-meter-bar { height: 12px; }
+  .og-card { padding: 12px; }
+  .og-right > .og-nav { gap: 8px; }
+}
+@media (max-width: 640px) {
+  /* every sub-step on screen: they wrap instead of scrolling the active one away */
+  .og-substeps { flex-wrap: wrap; overflow: visible; gap: 6px; }
+  .og-substep { flex: 0 1 auto; min-height: 32px; padding: 3px 9px; font-size: 12px; gap: 4px; }
+  .og-substep-icon { font-size: 13px; }
+  .og-layout > *, .og-left > * { width: 100%; box-sizing: border-box; min-width: 0; }
+  og-house-3d[data-ready] { height: 160px; }
+  .og-scene-svg { max-height: 160px; }
+  .og-meter-save { font-size: 12px; }
+}
+.og-pick-tag.is-split { color: var(--accent-grid); border-color: rgba(59,130,246,.55); }
+/* the stores hint: links to GitHub issues; the popovers open under the whole row so none runs off a phone */
+.og-tips-row { position: relative; }
+.og-tips-row .og-tip { position: static; }
+.og-tips-row .og-tip-more { width: min(460px, 100%); }
+.og-tips-row .og-tip:nth-child(3) .og-tip-line { border-color: rgba(168,85,247,.55); background: rgba(168,85,247,.08); }
+.og-tips-row .og-tip:nth-child(3) .og-tip-line strong { color: #a855f7; }
+.og-tips-row .og-tip:nth-child(3) .og-tip-more { border-color: rgba(168,85,247,.55); }
+.og-tip-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.og-tip-link { font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 999px; text-decoration: none; color: var(--text-primary); border: 1px solid var(--border); background: var(--bg-primary); }
+.og-tip-link:hover { border-color: #a855f7; }
+.og-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.og-issues-link { text-decoration: none; white-space: nowrap; }

@@ -12,7 +12,7 @@ import File exposing (File)
 import File.Select
 import Html exposing (Html, a, button, div, h2, h3, h4, input, label, li, p, span, strong, text, ul)
 import Html.Attributes as HA exposing (class, classList, disabled, href, placeholder, type_, value)
-import Html.Events exposing (onClick, onInput)
+import Html.Events exposing (onBlur, onClick, onInput)
 import Html.Keyed as Keyed
 import Http
 import Json.Decode as D
@@ -20,6 +20,7 @@ import Json.Encode as E
 import Pages.EnergyFlow.Scene as Scene
 import Pages.OffGrid.Bars as Bars
 import Pages.OffGrid.Catalog as Catalog
+import Pages.OffGrid.Num as Num
 import Pages.OffGrid.Sim as Sim
 import Pages.PlannerTabs as PlannerTabs
 import Ports
@@ -110,6 +111,10 @@ type alias Model =
     , invCombos : List Sim.Combo -- inverter + batteries, for the budget level when a station is picked
     , kitCombos : List Sim.Combo -- level 7 "start small": the 24 V kit
     , stationCombos : List ( Catalog.PowerStation, List Sim.Combo )
+    , copied : Bool -- the shopping list was just copied
+    , confirmReset : Bool -- "Start over" asks first
+    , openTip : String -- the one-line hint opened by a tap ("" = none)
+    , billsOpen : Bool -- the month table, behind a button
     }
 
 
@@ -215,7 +220,7 @@ defaults =
         , ( "batKw", "2.4" )
         , ( "dayShare", "40" )
         , ( "budget", "" )
-        , ( "extras", "15" )
+        , ( "extras", "20" )
         , ( "invModel", "felicity-5048" )
         , ( "sysKind", "inverter" ) -- "inverter" (+ batteries, installer) | "station" (plug & play)
         , ( "stationModel", "" )
@@ -268,6 +273,10 @@ init _ =
       , invCombos = []
       , combos = []
       , kitCombos = []
+      , copied = False
+      , confirmReset = False
+      , openTip = ""
+      , billsOpen = False
       , stationCombos = []
       }
     , Cmd.batch
@@ -303,9 +312,28 @@ raw key model =
     Dict.get key model.form |> Maybe.withDefault ""
 
 
+{-| How a field is read: money, kWh and watts take "13.872" as thirteen thousand (Brazil);
+tariffs, battery kWh, kW and m² take a single separator as the decimal.
+-}
+kindOf : String -> Num.Kind
+kindOf key =
+    if List.member key [ "tariff", "panelArea", "batKwh", "batKw", "inv0Kw", "inv0Surge" ] then
+        Num.Fine
+
+    else
+        Num.Amount
+
+
+{-| Fields that hold money: they show the currency inside the box.
+-}
+isMoneyKey : String -> Bool
+isMoneyKey key =
+    List.member key [ "panelPrice", "batPrice", "inv0Price", "budget", "tariff" ]
+
+
 num : String -> Model -> Float
 num key model =
-    case String.toFloat (String.replace "," "." (String.trim (raw key model))) of
+    case Num.parse (kindOf key) (raw key model) of
         Just v ->
             v
 
@@ -315,12 +343,30 @@ num key model =
 
 numMaybe : String -> Model -> Maybe Float
 numMaybe key model =
-    String.toFloat (String.replace "," "." (String.trim (raw key model))) |> Maybe.andThen (\v -> if v > 0 then Just v else Nothing)
+    Num.parse (kindOf key) (raw key model) |> Maybe.andThen (\v -> if v > 0 then Just v else Nothing)
 
 
 parseNum : String -> Maybe Float
 parseNum s =
-    String.toFloat (String.replace "," "." (String.trim s))
+    Num.parse Num.Amount s
+
+
+{-| The number written back the way this language writes it ("13872" -> "13.872" in Portuguese),
+so people see what was understood. Left as typed when that would lose digits.
+-}
+tidyNum : Shared -> Num.Kind -> String -> String
+tidyNum shared kind s =
+    case ( kind, Num.parse kind s ) of
+        ( Num.Amount, Just v ) ->
+            case List.filter (\d -> abs (toFloat (round (v * toFloat (10 ^ d))) / toFloat (10 ^ d) - v) < 1.0e-9) [ 0, 2 ] of
+                d :: _ ->
+                    fmtNum shared d v
+
+                [] ->
+                    s
+
+        _ ->
+            s
 
 
 validBills : Model -> List Sim.Bill
@@ -494,7 +540,7 @@ bankPrice model bm =
 
 
 {-| After a new inverter: keep the battery if it fits, or switch to the
-cheapest one of the inverter's own voltage.
+best value of the inverter's own voltage (price per year of warranty).
 -}
 fitBattery : Model -> Model
 fitBattery model =
@@ -504,7 +550,7 @@ fitBattery model =
                 model
 
             else
-                case Catalog.batteries |> List.filter (\b -> batteryFit model b == Just 1) |> List.sortBy .price |> List.head of
+                case Catalog.batteries |> List.filter (\b -> batteryFit model b == Just 1) |> List.sortBy (\b -> Catalog.warrantyRank b.price b.warrantyYears) |> List.head of
                     Just b ->
                         withBattery b.id model
 
@@ -536,6 +582,36 @@ acFits model ac =
             True
 
 
+{-| Can this inverter run the house's outlets? A 127/220 V house (split phase)
+also takes 127 V models that pair up in split phase (`splitMin` units or more).
+-}
+invFits : Model -> Catalog.InverterModel -> Bool
+invFits model im =
+    acFits model im.ac || pairsSplit model im
+
+
+pairsSplit : Model -> Catalog.InverterModel -> Bool
+pairsSplit model im =
+    raw "outlets" model == "split" && im.splitMin >= 2 && not (String.contains "127/220" im.ac)
+
+
+{-| The fewest inverters the plan can have: 1, or the pair (or more) a split
+phase needs.
+-}
+minUnits : Model -> Int
+minUnits model =
+    case Catalog.inverterById (raw "invModel" model) of
+        Just im ->
+            if pairsSplit model im then
+                im.splitMin
+
+            else
+                1
+
+        Nothing ->
+            1
+
+
 outletsText : String -> String
 outletsText o =
     case o of
@@ -549,30 +625,31 @@ outletsText o =
             v ++ " V"
 
 
-{-| The 24 V kit: the cheapest 24 V inverter for these outlets and the
-cheapest 24 V battery.
+{-| The 24 V kit, a cheap way in: the 24 V inverter for these outlets and the
+24 V battery that, within 1.5 × the cheapest one, cost the least per year of
+warranty (`Catalog.smallValue`).
 -}
 smallKitFor : Model -> Maybe ( Catalog.InverterModel, Catalog.BatteryModel )
 smallKitFor model =
     Maybe.map2 Tuple.pair
-        (Catalog.inverters |> List.filter (\i -> i.batteryVolts == 24 && acFits model i.ac) |> List.sortBy .price |> List.head)
-        (Catalog.batteries |> List.filter (\b -> b.volts == 24) |> List.sortBy .price |> List.head)
+        (Catalog.inverters |> List.filter (\i -> i.batteryVolts == 24 && acFits model i.ac) |> Catalog.smallValue)
+        (Catalog.batteries |> List.filter (\b -> b.volts == 24) |> Catalog.smallValue)
 
 
 {-| After the outlets change: keep the inverter if it suits them, or switch to
-the cheapest one that does (same battery voltage first).
+the best value that does (price per year of warranty; same battery voltage first).
 -}
 fitInverter : Model -> Model
 fitInverter model =
     case Catalog.inverterById (raw "invModel" model) of
         Just im ->
-            if acFits model im.ac then
+            if invFits model im then
                 model
 
             else
                 let
                     ok =
-                        List.filter (\i -> acFits model i.ac) Catalog.inverters |> List.sortBy .price
+                        List.filter (\i -> acFits model i.ac) Catalog.inverters |> List.sortBy (\i -> Catalog.warrantyRank i.price i.warrantyYears)
 
                     sameVolts =
                         List.filter (\i -> i.batteryVolts == im.batteryVolts) ok
@@ -658,7 +735,23 @@ plan decide).
 -}
 manualUnits : Model -> Maybe Int
 manualUnits model =
-    String.toInt (raw "invUnits" model) |> Maybe.map (clamp 0 maxInverterUnits)
+    String.toInt (raw "invUnits" model) |> Maybe.map (clamp (minUnits model) maxInverterUnits)
+
+
+{-| "I already have this inverter": it stays in the plan (a plan always has an
+inverter), at no cost.
+-}
+invOwned : Model -> Bool
+invOwned model =
+    raw "invOwned" model == "1"
+
+
+{-| A plan needs an inverter (or a power station): a catalog model, or one typed
+with its power.
+-}
+hasInverter : Model -> Bool
+hasInverter model =
+    stationOf model /= Nothing || (baseInverter model |> Maybe.map (\i -> i.kw > 0) |> Maybe.withDefault False)
 
 
 maxInverterUnits : Int
@@ -712,11 +805,7 @@ inverterUnitsManual model manual =
             n
 
         Nothing ->
-            if model.panels + model.batteries > 0 then
-                suggestedUnits model
-
-            else
-                0
+            max (minUnits model) (suggestedUnits model)
 
 
 {-| The inverters the plan can use. With a chosen count it is exactly that many
@@ -734,10 +823,7 @@ inverters model =
 
 invertersFor : Model -> List Sim.Inverter
 invertersFor model =
-    case ( manualUnits model, baseInverter model ) of
-        ( Just 0, _ ) ->
-            [ noInverter ]
-
+    case ( manualUnits model, baseInverter model |> Maybe.map (ownedPrice model) ) of
         ( Just n, Just i ) ->
             [ { name =
                     if n == 1 then
@@ -752,10 +838,37 @@ invertersFor model =
             ]
 
         ( _, Just i ) ->
-            [ i ]
+            let
+                least =
+                    minUnits model
+            in
+            if least > 1 then
+                -- a split phase: the pair is the smallest unit the plan can buy
+                [ { name = String.fromInt least ++ " × " ++ i.name, kw = i.kw * toFloat least, surgeKw = i.surgeKw * toFloat least, price = i.price * toFloat least } ]
+
+            else
+                [ i ]
 
         ( _, Nothing ) ->
             []
+
+
+invLabel : Shared -> Model -> String -> String
+invLabel shared model name =
+    if invOwned model then
+        name ++ " (" ++ tr shared "offgrid.inverter.ownedTag" "you have it" ++ ")"
+
+    else
+        name
+
+
+ownedPrice : Model -> Sim.Inverter -> Sim.Inverter
+ownedPrice model i =
+    if invOwned model then
+        { i | price = 0 }
+
+    else
+        i
 
 
 fmtKw : Float -> String
@@ -857,6 +970,27 @@ peakOf model =
         )
 
 
+{-| What the plan on the house costs, installation and extras included.
+-}
+planCost : Model -> Float
+planCost model =
+    let
+        setup =
+            planSetup model
+
+    in
+    Sim.cost (simConfig model) (planPanel model) (planBattery model) (planInverter model) setup
+
+
+planInverter : Model -> Maybe Sim.Inverter
+planInverter model =
+    if model.keepGrid then
+        Sim.arrayInverter (planPanel model) (planBattery model) (planSetup model) (inverters model)
+
+    else
+        Sim.pickInverter (peakOf model) (inverters model)
+
+
 current : Model -> Sim.Result
 current model =
     Sim.simulate (simConfig model) (planPanel model) (planBattery model) (validBills model) (weatherDays model) (planSetup model)
@@ -956,7 +1090,17 @@ applyPlan v model =
                     else
                         m
             in
-            Dict.union saved defaults |> legacy "panelModel" "panelW" |> legacy "batModel" "batKwh"
+            Dict.union saved defaults
+                |> legacy "panelModel" "panelW"
+                |> legacy "batModel" "batKwh"
+                -- 0 inverters used to mean "I already have one": now it is a box to tick
+                |> (\f ->
+                        if Dict.get "invUnits" f == Just "0" then
+                            f |> Dict.remove "invUnits" |> Dict.insert "invOwned" "1"
+
+                        else
+                            f
+                   )
         , gridMin = get "gridMin" D.string model.gridMin
         , keepGrid = get "keepGrid" D.bool True
         , creditSurplus = get "creditSurplus" D.bool False
@@ -993,6 +1137,7 @@ type Msg
     | PickerYear Int
     | ClosePicker
     | AddLast12
+    | OpenBills Bool
     | BillKwh Int String
     | BillPaid Int String
     | PickBills
@@ -1026,7 +1171,15 @@ type Msg
     | UseStation String Int
     | Save Int
     | Saved (Result Http.Error ())
+    | AskReset Bool
+    | SetInvOwned Bool
+    | TidyField String
+    | TidyBill Int
+    | ToggleTip String
     | Reset
+    | CopyList String
+    | PrintList
+    | CopiedDone
 
 
 update : Shared -> Msg -> Model -> ( Model, Cmd Msg, List Effect )
@@ -1351,6 +1504,9 @@ canLeave model level =
         3 ->
             List.member (raw "outlets" model) [ "127", "220", "split" ]
 
+        7 ->
+            hasInverter model
+
         _ ->
             True
 
@@ -1415,6 +1571,20 @@ step shared msg model =
         SetField k v ->
             ( setForm k v model, Cmd.none, [] )
 
+        TidyField k ->
+            let
+                tidy =
+                    tidyNum shared (kindOf k) (raw k model)
+            in
+            if tidy == raw k model then
+                ( model, Cmd.none, [] )
+
+            else
+                ( setForm k tidy model, Cmd.none, [] )
+
+        TidyBill idx ->
+            ( updateBill idx (\b -> { b | kwh = tidyNum shared Num.Amount b.kwh, paid = tidyNum shared Num.Amount b.paid }) model, Cmd.none, [] )
+
         PickPanel id ->
             case Catalog.panelById id of
                 Just pm ->
@@ -1431,13 +1601,26 @@ step shared msg model =
                     ( setForm "panelModel" "custom" model, Cmd.none, [] )
 
         InverterUnits n ->
-            ( setForm "invUnits" (String.fromInt (clamp 0 maxInverterUnits n)) model, Cmd.none, [] )
+            ( setForm "invUnits" (String.fromInt (clamp (minUnits model) maxInverterUnits n)) model, Cmd.none, [] )
+
+        SetInvOwned owned ->
+            ( setForm "invOwned"
+                (if owned then
+                    "1"
+
+                 else
+                    ""
+                )
+                model
+            , Cmd.none
+            , []
+            )
 
         InverterAuto ->
             ( setForm "invUnits" "" model, Cmd.none, [] )
 
         PickInverter id ->
-            if Catalog.inverterById id |> Maybe.map (\im -> not (acFits model im.ac)) |> Maybe.withDefault False then
+            if Catalog.inverterById id |> Maybe.map (\im -> not (invFits model im)) |> Maybe.withDefault False then
                 ( model, Cmd.none, [] )
 
             else if Catalog.inverterById id /= Nothing then
@@ -1506,6 +1689,9 @@ step shared msg model =
 
         ClosePicker ->
             ( { model | picker = Nothing }, Cmd.none, [] )
+
+        OpenBills open ->
+            ( { model | billsOpen = open }, Cmd.none, [] )
 
         AddLast12 ->
             let
@@ -1773,6 +1959,37 @@ step shared msg model =
             in
             ( { fresh | loaded = True, currency = model.currency, settingsPrice = model.settingsPrice, saveToken = model.saveToken, savedJson = "" }, Cmd.none, [] )
 
+        ToggleTip id ->
+            ( { model
+                | openTip =
+                    if model.openTip == id then
+                        ""
+
+                    else
+                        id
+              }
+            , Cmd.none
+            , []
+            )
+
+        AskReset b ->
+            ( { model | confirmReset = b }, Cmd.none, [] )
+
+        CopyList txt ->
+            ( { model | copied = True }
+            , Cmd.batch
+                [ Ports.js (E.object [ ( "kind", E.string "offgrid.copy" ), ( "text", E.string txt ) ])
+                , Process.sleep 2500 |> Task.perform (\_ -> CopiedDone)
+                ]
+            , []
+            )
+
+        CopiedDone ->
+            ( { model | copied = False }, Cmd.none, [] )
+
+        PrintList ->
+            ( model, Ports.js (E.object [ ( "kind", E.string "offgrid.print" ) ]), [] )
+
 
 readNext : Model -> ( Model, Cmd Msg, List Effect )
 readNext model =
@@ -2003,17 +2220,26 @@ view shared model =
             current model
     in
     div [ class "og-page", testid "og-root" ]
-        [ PlannerTabs.view shared True
+        [ if shared.standalone then
+            text ""
+
+          else
+            PlannerTabs.view shared True
         , div [ class "og-head" ]
             [ div []
                 [ h2 [ class "og-title" ] [ text (tr shared "offgrid.title" "Off-grid Start") ]
                 , p [ class "og-sub" ] [ text (tr shared "offgrid.subtitle" "From your electricity bills to your own solar system, one level at a time.") ]
                 ]
-            , button [ class "og-btn og-btn-ghost", onClick Reset, testid "og-reset" ] [ text (tr shared "offgrid.reset" "Start over") ]
+            , div [ class "og-head-actions" ]
+                [ a [ href (issueTemplate ""), HA.target "_blank", HA.rel "noopener", class "og-btn og-btn-ghost og-issues-link", testid "og-issues-link" ]
+                    [ text ("🐞 " ++ tr shared "offgrid.issues" "Problems?") ]
+                , resetControl shared model
+                ]
             ]
         , stepper shared model
         , div [ class "og-progress", testid "og-progress" ]
             [ div [ class "og-progress-fill", HA.style "width" (String.fromFloat (toFloat (model.level - 1) / 8 * 100) ++ "%") ] [] ]
+        , substeps shared model
         , div [ class "og-layout" ]
             [ div [ class "og-left" ]
                 [ scene shared model result
@@ -2034,23 +2260,128 @@ view shared model =
         ]
 
 
+{-| The four big steps on top; the levels (sub-steps) of the active one below.
+The levels keep their numbers 1–9 (saved plans, links and tests use them).
+-}
+groups : List { n : Int, icon : String, key : String, levels : List Int }
+groups =
+    [ { n = 1, icon = "🏠", key = "home", levels = [ 1, 2, 3, 4 ] }
+    , { n = 2, icon = "💰", key = "budget", levels = [ 5 ] }
+    , { n = 3, icon = "🔧", key = "gear", levels = [ 6, 7, 8 ] }
+    , { n = 4, icon = "🗺️", key = "plan", levels = [ 9 ] }
+    ]
+
+
+groupTitle : Shared -> String -> String
+groupTitle shared key =
+    case key of
+        "home" ->
+            tr shared "offgrid.group.home" "Your house"
+
+        "budget" ->
+            tr shared "offgrid.group.budget" "Budget"
+
+        "gear" ->
+            tr shared "offgrid.group.gear" "Equipment"
+
+        _ ->
+            tr shared "offgrid.group.plan" "Your plan"
+
+
+subTitle : Shared -> String -> String
+subTitle shared key =
+    case key of
+        "bills" ->
+            tr shared "offgrid.sub.bills" "Bills"
+
+        "house" ->
+            tr shared "offgrid.sub.house" "Appliances"
+
+        "outlets" ->
+            tr shared "offgrid.sub.outlets" "Outlets"
+
+        "sun" ->
+            tr shared "offgrid.sub.sun" "Sun"
+
+        "panels" ->
+            tr shared "offgrid.sub.panels" "Panels"
+
+        "inverter" ->
+            tr shared "offgrid.sub.inverter" "Inverter"
+
+        "batteries" ->
+            tr shared "offgrid.sub.batteries" "Batteries"
+
+        _ ->
+            levelTitle shared key
+
+
+groupOf : Int -> { n : Int, icon : String, key : String, levels : List Int }
+groupOf level =
+    groups |> List.filter (\g -> List.member level g.levels) |> List.head |> Maybe.withDefault { n = 1, icon = "🏠", key = "home", levels = [ 1 ] }
+
+
 stepper : Shared -> Model -> Html Msg
 stepper shared model =
-    div [ class "og-stepper" ]
+    div [ class "og-stepper", testid "og-stepper" ]
         (List.map
-            (\( n, icon, key ) ->
+            (\g ->
+                let
+                    first =
+                        List.head g.levels |> Maybe.withDefault 1
+
+                    last =
+                        List.reverse g.levels |> List.head |> Maybe.withDefault first
+
+                    active =
+                        List.member model.level g.levels
+                in
                 button
-                    [ classList [ ( "og-step", True ), ( "is-active", n == model.level ), ( "is-done", n < model.unlocked || (n < model.level) ), ( "is-locked", n > model.unlocked ) ]
-                    , onClick (GoLevel n)
-                    , disabled (n > model.unlocked)
-                    , testid ("og-level-" ++ String.fromInt n)
+                    [ classList [ ( "og-step", True ), ( "is-active", active ), ( "is-done", last < model.unlocked || last < model.level ), ( "is-locked", first > model.unlocked ) ]
+                    , onClick (GoLevel first)
+                    , disabled (first > model.unlocked)
+                    , testid ("og-group-" ++ String.fromInt g.n)
+                    , HA.attribute "data-levels" (String.join "," (List.map String.fromInt g.levels))
                     ]
-                    [ span [ class "og-step-icon" ] [ text icon ]
-                    , span [ class "og-step-name" ] [ text (String.fromInt n ++ ". " ++ levelTitle shared key) ]
+                    [ span [ class "og-step-icon" ] [ text g.icon ]
+                    , span [ class "og-step-name" ] [ text (String.fromInt g.n ++ ". " ++ groupTitle shared g.key) ]
                     ]
             )
-            levels
+            groups
         )
+
+
+{-| The levels inside the active step, as small pills (none when the step has one).
+-}
+substeps : Shared -> Model -> Html Msg
+substeps shared model =
+    let
+        g =
+            groupOf model.level
+    in
+    if List.length g.levels < 2 then
+        text ""
+
+    else
+        div [ class "og-substeps", testid "og-substeps" ]
+            (List.indexedMap
+                (\i n ->
+                    let
+                        ( _, icon, key ) =
+                            levels |> List.filter (\( m, _, _ ) -> m == n) |> List.head |> Maybe.withDefault ( n, "", "" )
+                    in
+                    button
+                        [ classList [ ( "og-substep", True ), ( "is-active", n == model.level ), ( "is-done", n < model.unlocked && n /= model.level ), ( "is-locked", n > model.unlocked ) ]
+                        , onClick (GoLevel n)
+                        , disabled (n > model.unlocked)
+                        , testid ("og-level-" ++ String.fromInt n)
+                        ]
+                        [ span [ class "og-substep-icon" ] [ text icon ]
+                        , span [] [ text (String.fromInt g.n ++ "." ++ String.fromInt (i + 1) ++ " " ++ subTitle shared key) ]
+                        ]
+                )
+                g.levels
+            )
 
 
 {-| Back / Next: above the level (suffix "-top" on the test ids) and below it,
@@ -2074,6 +2405,9 @@ navAt suffix shared model =
                         [ text
                             (if model.level == 3 then
                                 tr shared "offgrid.next.needOutlets" "Pick your outlets' voltage to go on."
+
+                             else if model.level == 7 then
+                                tr shared "offgrid.next.needInverter" "A solar system needs an inverter: pick one (or type its power) to go on."
 
                              else
                                 tr shared "offgrid.next.needBill" "Add at least one month with its kWh to go on."
@@ -2139,9 +2473,82 @@ field id_ lbl attrs control =
         |> (\h -> div [ class "og-field-wrap", testid ("og-field-" ++ id_) ] [ h ])
 
 
-numInput : Model -> String -> String -> Html Msg
-numInput model key ph =
-    input [ type_ "text", HA.attribute "inputmode" "decimal", value (raw key model), placeholder ph, onInput (SetField key), testid ("og-input-" ++ key) ] []
+numInput : Shared -> Model -> String -> String -> Html Msg
+numInput shared model key ph =
+    numBox shared model { key = key, ph = ph, tid = "og-input-" ++ key }
+
+
+{-| A number box people can type in their own way: "13.872", "13872", "R$ 13.872,50".
+Money shows the currency inside the box; under it, what was understood, or what is wrong.
+-}
+numBox : Shared -> Model -> { key : String, ph : String, tid : String } -> Html Msg
+numBox shared model o =
+    let
+        r =
+            raw o.key model
+
+        kind =
+            kindOf o.key
+
+        bad =
+            String.trim r /= "" && Num.parse kind r == Nothing
+
+        isMoney =
+            isMoneyKey o.key
+    in
+    div [ class "og-num" ]
+        [ div [ classList [ ( "og-num-box", True ), ( "is-money", isMoney ), ( "is-bad", bad ) ] ]
+            [ if isMoney then
+                span [ class "og-num-cur", HA.attribute "aria-hidden" "true" ] [ text model.currency ]
+
+              else
+                text ""
+            , input
+                [ type_ "text"
+                , HA.attribute "inputmode" "decimal"
+                , HA.attribute "autocomplete" "off"
+                , HA.attribute "aria-invalid" (if bad then "true" else "false")
+                , value r
+                , placeholder o.ph
+                , onInput (SetField o.key)
+                , onBlur (TidyField o.key)
+                , testid o.tid
+                ]
+                []
+            ]
+        , readBack shared model kind isMoney r
+        ]
+
+
+{-| Under a number box: "= R$ 13.872" when the text could be read more than one way,
+or how to type it when it can't be read at all.
+-}
+readBack : Shared -> Model -> Num.Kind -> Bool -> String -> Html msg
+readBack shared model kind isMoney r =
+    case ( String.trim r, Num.parse kind r ) of
+        ( "", _ ) ->
+            text ""
+
+        ( _, Nothing ) ->
+            span [ class "og-num-bad", testid "og-num-bad" ]
+                [ text ("⚠️ " ++ trv shared "offgrid.num.bad" "I can't read this number. Type only digits, like {ex}" [ ( "ex", fmtNum shared 2 13872.5 ) ]) ]
+
+        ( trimmed, Just v ) ->
+            let
+                shown =
+                    (if isMoney then
+                        model.currency ++ " "
+
+                     else
+                        ""
+                    )
+                        ++ tidyNum shared kind (String.fromFloat v)
+            in
+            if kind == Num.Amount && tidyNum shared kind r /= trimmed then
+                span [ class "og-num-read", testid "og-num-read" ] [ text (trv shared "offgrid.num.read" "= {v}" [ ( "v", shown ) ]) ]
+
+            else
+                text ""
 
 
 
@@ -2158,7 +2565,7 @@ billsLevel shared model result =
             validBills model
     in
     [ h3 [] [ text ("🧾 " ++ tr shared "offgrid.bills.title" "Your electricity bills") ]
-    , p [ class "og-hint" ] [ text (tr shared "offgrid.bills.hint" "Add as many months as you have. A photo of one bill is often enough: most bills print the last 12 months.") ]
+    , p [ class "og-hint" ] [ text (tr shared "offgrid.bills.hintShort" "A photo or PDF of one bill is usually enough: most bills print the last 12 months.") ]
     , div [ class "og-upload" ]
         [ button [ class "og-btn og-btn-primary", onClick PickBills, testid "og-upload-bill" ] [ text ("📷 " ++ tr shared "offgrid.bills.upload" "Read bill photos or PDFs") ]
         , case model.billRead of
@@ -2189,40 +2596,83 @@ billsLevel shared model result =
             Loaded r ->
                 span [ class "og-ok", testid "og-bill-read" ]
                     (text
-                        (trv shared "offgrid.bills.read" "Read {n} months{utility}. Check the values below." [ ( "n", String.fromInt (List.length r.months) ), ( "utility", Maybe.map (\u -> " · " ++ u) r.utility |> Maybe.withDefault "" ) ])
-                        :: List.map (\w -> span [ class "og-bill-warning", testid "og-bill-warning" ] [ text (" " ++ tr shared w w) ]) r.warnings
+                        (trv shared "offgrid.bills.read" "Read {n} months{utility}." [ ( "n", String.fromInt (List.length r.months) ), ( "utility", Maybe.map (\u -> " · " ++ u) r.utility |> Maybe.withDefault "" ) ])
+                        :: (case r.gridMinKwh of
+                                Just g ->
+                                    [ span [ class "og-bill-phase", testid "og-bill-phase", HA.attribute "data-grid-min" (String.fromFloat g) ]
+                                        [ text
+                                            (" "
+                                                ++ (if g >= 100 then
+                                                        tr shared "offgrid.bills.phaseTri" "Three-phase connection (100 kWh minimum)."
+
+                                                    else if g >= 50 then
+                                                        tr shared "offgrid.bills.phaseBi" "Two-phase connection (50 kWh minimum)."
+
+                                                    else
+                                                        tr shared "offgrid.bills.phaseMono" "Single-phase connection (30 kWh minimum)."
+                                                   )
+                                            )
+                                        ]
+                                    ]
+
+                                Nothing ->
+                                    []
+                           )
+                        ++ List.map (\w -> span [ class "og-bill-warning", testid "og-bill-warning" ] [ text (" " ++ tr shared w w) ]) r.warnings
                     )
 
             Idle ->
                 text ""
         ]
-    , div [ class "og-bill-table" ]
-        (div [ class "og-bill-row og-bill-head" ]
-            [ span [] [ text (tr shared "offgrid.bills.month" "Month") ]
-            , span [] [ text (tr shared "offgrid.bills.kwh" "kWh used") ]
-            , span [] [ text (trv shared "offgrid.bills.paid" "Paid ({cur}, optional)" [ ( "cur", model.currency ) ]) ]
-            , span [] []
-            ]
-            :: List.indexedMap
-                (\idx b ->
-                    div [ classList [ ( "og-bill-row", True ), ( "from-bill", b.fromBill ) ], testid "og-bill-row" ]
-                        [ monthPicker shared model idx b.month
-                        , input [ type_ "text", HA.attribute "inputmode" "decimal", value b.kwh, placeholder "kWh", onInput (BillKwh idx), testid "og-bill-kwh" ] []
-                        , input [ type_ "text", HA.attribute "inputmode" "decimal", value b.paid, placeholder "—", onInput (BillPaid idx), testid "og-bill-paid" ] []
-                        , button [ class "og-icon-btn", onClick (RemoveBill idx), HA.title (tr shared "offgrid.remove" "Remove"), testid "og-bill-remove" ] [ text "✕" ]
-                        , if b.fromBill then
-                            span [ class "og-chip" ] [ text (tr shared "offgrid.bills.fromBill" "read from bill · check it") ]
+    , if model.billsOpen then
+        div [ class "og-bills-edit", testid "og-bills-table" ]
+            [ div [ class "og-bill-table" ]
+                (div [ class "og-bill-row og-bill-head" ]
+                    [ span [] [ text (tr shared "offgrid.bills.month" "Month") ]
+                    , span [] [ text (tr shared "offgrid.bills.kwh" "kWh used") ]
+                    , span [] [ text (trv shared "offgrid.bills.paid" "Paid ({cur}, optional)" [ ( "cur", model.currency ) ]) ]
+                    , span [] []
+                    ]
+                    :: List.indexedMap
+                        (\idx b ->
+                            div [ classList [ ( "og-bill-row", True ), ( "from-bill", b.fromBill ) ], testid "og-bill-row" ]
+                                [ monthPicker shared model idx b.month
+                                , input [ type_ "text", HA.attribute "inputmode" "decimal", value b.kwh, placeholder "kWh", onInput (BillKwh idx), onBlur (TidyBill idx), classList [ ( "is-bad", String.trim b.kwh /= "" && parseNum b.kwh == Nothing ) ], testid "og-bill-kwh" ] []
+                                , input [ type_ "text", HA.attribute "inputmode" "decimal", value b.paid, placeholder "—", onInput (BillPaid idx), onBlur (TidyBill idx), classList [ ( "is-bad", String.trim b.paid /= "" && parseNum b.paid == Nothing ) ], testid "og-bill-paid" ] []
+                                , button [ class "og-icon-btn", onClick (RemoveBill idx), HA.title (tr shared "offgrid.remove" "Remove"), testid "og-bill-remove" ] [ text "✕" ]
+                                , if b.fromBill then
+                                    span [ class "og-chip" ] [ text (tr shared "offgrid.bills.fromBill" "read from bill · check it") ]
 
-                          else
-                            text ""
-                        ]
+                                  else
+                                    text ""
+                                ]
+                        )
+                        model.bills
                 )
-                model.bills
-        )
-    , div [ class "og-add-row" ]
-        [ button [ class "og-btn", onClick AddBill, testid "og-add-bill" ] [ text ("+ " ++ tr shared "offgrid.bills.add" "Add a month") ]
-        , button [ class "og-btn", onClick AddLast12, testid "og-add-12" ] [ text ("🗓️ " ++ tr shared "offgrid.bills.add12" "The last 12 months") ]
-        ]
+            , div [ class "og-add-row" ]
+                [ button [ class "og-btn", onClick AddBill, testid "og-add-bill" ] [ text ("+ " ++ tr shared "offgrid.bills.add" "Add a month") ]
+                , button [ class "og-btn", onClick AddLast12, testid "og-add-12" ] [ text ("🗓️ " ++ tr shared "offgrid.bills.add12" "The last 12 months") ]
+                ]
+            , button [ class "og-link", onClick (OpenBills False), testid "og-bills-done" ] [ text ("✓ " ++ tr shared "offgrid.bills.done" "Done") ]
+            ]
+
+      else if List.isEmpty bills then
+        button [ class "og-btn og-btn-ghost", onClick (OpenBills True), testid "og-type-bills" ] [ text ("✏️ " ++ tr shared "offgrid.bills.type" "Or type the kWh of each month") ]
+
+      else
+        div [ class "og-bills-summary", testid "og-bills-summary", HA.attribute "data-months" (String.fromInt (List.length bills)) ]
+            [ span []
+                [ text
+                    (trv shared
+                        "offgrid.bills.summary"
+                        "{n} months · {kwh} a month on average"
+                        [ ( "n", String.fromInt (List.length bills) )
+                        , ( "kwh", kwhText shared (List.sum (List.map .kwh bills) / toFloat (List.length bills)) )
+                        ]
+                    )
+                ]
+            , button [ class "og-link", onClick (OpenBills True), testid "og-edit-bills" ] [ text ("✏️ " ++ tr shared "offgrid.bills.edit" "See or fix the months") ]
+            ]
     , if List.isEmpty bills then
         text ""
 
@@ -2238,7 +2688,7 @@ billsLevel shared model result =
         [ field "tariff"
             (trv shared "offgrid.bills.tariff" "Price per kWh ({cur})" [ ( "cur", model.currency ) ])
             []
-            (input [ type_ "text", HA.attribute "inputmode" "decimal", value (raw "tariff" model), placeholder (fmtNum shared 2 tariff.value), onInput (SetField "tariff"), testid "og-tariff" ] [])
+            (numBox shared model { key = "tariff", ph = fmtNum shared 2 tariff.value, tid = "og-tariff" })
         , p [ class "og-hint" ]
             [ text
                 (case tariff.source of
@@ -2256,32 +2706,47 @@ billsLevel shared model result =
                 )
             ]
         ]
-    , h3 [] [ text ("🔌 " ++ tr shared "offgrid.grid.title" "The grid minimum") ]
-    , p [ class "og-hint" ] [ text (tr shared "offgrid.grid.hint" "Utilities charge a minimum every month, even if you use nothing (in Brazil: 30 kWh single-phase, 50 kWh two-phase, 100 kWh three-phase).") ]
-    , div [ class "og-choices", testid "og-grid-min" ]
-        (List.map
-            (\( v, lbl ) ->
-                button [ classList [ ( "og-choice", True ), ( "is-on", model.gridMin == v ) ], onClick (SetGridMin v), testid ("og-grid-min-" ++ v) ] [ text lbl ]
-            )
-            [ ( "30", tr shared "offgrid.grid.mono" "30 kWh · single-phase" )
-            , ( "50", tr shared "offgrid.grid.bi" "50 kWh · two-phase" )
-            , ( "100", tr shared "offgrid.grid.tri" "100 kWh · three-phase" )
-            , ( "custom", tr shared "offgrid.grid.custom" "Other" )
-            ]
-        )
-    , if model.gridMin == "custom" then
-        field "gridMinCustom" (tr shared "offgrid.grid.customKwh" "Minimum (kWh per month)") [] (numInput model "gridMinCustom" "50")
+    ]
 
-      else
-        text ""
-    , div [ class "og-choices", testid "og-keep-grid" ]
+
+
+{-| The connection to the grid (single-, two- or three-phase): it sets the
+utility's monthly minimum, and it hints at the outlets.
+-}
+connectionView : Shared -> Model -> Html Msg
+connectionView shared model =
+    div [ class "og-connection", testid "og-connection" ]
+        [ h4 [] [ text (tr shared "offgrid.grid.title" "Your connection to the grid") ]
+        , p [ class "og-hint" ] [ text (tr shared "offgrid.grid.hint" "Utilities charge a minimum every month, even if you use nothing (in Brazil: 30 kWh single-phase, 50 kWh two-phase, 100 kWh three-phase). It is on your bill.") ]
+        , div [ class "og-choices", testid "og-grid-min" ]
+            (List.map
+                (\( v, lbl ) ->
+                    button [ classList [ ( "og-choice", True ), ( "is-on", model.gridMin == v ) ], onClick (SetGridMin v), testid ("og-grid-min-" ++ v) ] [ text lbl ]
+                )
+                [ ( "30", tr shared "offgrid.grid.mono" "30 kWh · single-phase" )
+                , ( "50", tr shared "offgrid.grid.bi" "50 kWh · two-phase" )
+                , ( "100", tr shared "offgrid.grid.tri" "100 kWh · three-phase" )
+                , ( "custom", tr shared "offgrid.grid.custom" "Other" )
+                ]
+            )
+        , if model.gridMin == "custom" then
+            field "gridMinCustom" (tr shared "offgrid.grid.customKwh" "Minimum (kWh per month)") [] (numInput shared model "gridMinCustom" "50")
+
+          else
+            text ""
+        ]
+
+
+{-| Keep the grid as a backup (and pay its minimum), or cancel it.
+-}
+keepGridView : Shared -> Model -> Html Msg
+keepGridView shared model =
+    div [ class "og-choices", testid "og-keep-grid" ]
         [ button [ classList [ ( "og-choice", True ), ( "is-on", model.keepGrid ) ], onClick (SetKeepGrid True), testid "og-keep-grid-yes" ]
             [ text (tr shared "offgrid.grid.keep" "Keep the grid as a backup (always pay the minimum)") ]
         , button [ classList [ ( "og-choice", True ), ( "is-on", not model.keepGrid ) ], onClick (SetKeepGrid False), testid "og-keep-grid-no" ]
             [ text (tr shared "offgrid.grid.cancel" "Cancel the grid") ]
         ]
-    ]
-
 
 
 {-| A month button that opens a calendar of months: the year with ‹ ›, then the
@@ -2412,7 +2877,7 @@ houseLevel shared model =
         , field "baseLoad"
             (tr shared "offgrid.house.base" "The rest of the house (W): lights, fridge, TV…")
             []
-            (input [ type_ "text", HA.attribute "inputmode" "decimal", value (raw "baseLoad" model), placeholder (String.fromFloat (baseLoadW model)), onInput (SetField "baseLoad"), testid "og-base-load" ] [])
+            (numBox shared model { key = "baseLoad", ph = fmtNum shared 0 (baseLoadW model), tid = "og-base-load" })
         ]
     , h3 [] [ text ("⚡ " ++ tr shared "offgrid.peak.title" "Your peak") ]
     , div [ class "og-choices" ]
@@ -2421,7 +2886,7 @@ houseLevel shared model =
         ]
     , if model.peakMeasured then
         div []
-            [ field "measuredPeak" (tr shared "offgrid.peak.measuredW" "Measured peak (W)") [] (input [ type_ "text", HA.attribute "inputmode" "decimal", value (raw "measuredPeak" model), placeholder (String.fromFloat estimated.watts), onInput (SetField "measuredPeak"), testid "og-measured-peak" ] [])
+            [ field "measuredPeak" (tr shared "offgrid.peak.measuredW" "Measured peak (W)") [] (numBox shared model { key = "measuredPeak", ph = fmtNum shared 0 estimated.watts, tid = "og-measured-peak" })
             , p [ class "og-hint" ] [ text (tr shared "offgrid.peak.howto" "How to measure: a clamp meter on the main cable while the shower, ACs and oven run; the utility's smart meter; or the app of an inverter you already have.") ]
             ]
 
@@ -2550,7 +3015,7 @@ outletsLevel shared model =
                     tr shared "offgrid.outlets.hint220" "220 V inverters (and power stations) only. The 127 V ones are greyed out."
 
                 "split" ->
-                    tr shared "offgrid.outlets.hintSplit" "Split phase (bifásico 127/220 V) needs an inverter with a 127/220 V output, or two inverters wired in split phase (ask the installer and check the manual). Only the 127/220 V models stay on."
+                    tr shared "offgrid.outlets.hintSplit" "Split phase (bifásico 127/220 V) needs an inverter with a 127/220 V output, or two inverters wired in split phase (ask the installer and check the manual). Those are the ones that stay on."
 
                 _ ->
                     tr shared "offgrid.outlets.hintAsk" "It decides which inverters you can use. Not sure? Look at the label on the meter, or ask an electrician; in Brazil it changes from city to city."
@@ -2563,10 +3028,11 @@ outletsLevel shared model =
         , li [] [ text (tr shared "offgrid.outlets.howAsk" "Still not sure? Ask an electrician before you buy anything.") ]
         ]
     , if model.gridMin == "50" || model.gridMin == "100" then
-        p [ class "og-hint", testid "og-outlets-phase-hint" ] [ text (tr shared "offgrid.outlets.phaseHint" "On level 1 you picked a two- or three-phase connection: that is usually \"Both\".") ]
+        p [ class "og-hint", testid "og-outlets-phase-hint" ] [ text (tr shared "offgrid.outlets.phaseHint" "With a two- or three-phase connection (below), it is usually \"Both\".") ]
 
       else
         text ""
+    , connectionView shared model
     ]
 
 
@@ -2720,33 +3186,33 @@ panelsLevel shared model result =
             numMaybe "roofArea" model
     in
     [ h3 [] [ text ("🔆 " ++ tr shared "offgrid.panels.title" "Put panels on the roof") ]
-    , priceDisclaimer shared
-    , p [ class "og-hint", testid "og-panels-store-note" ] [ text (tr shared "offgrid.panels.storeNote" "Minha Casa Solar is a store in Minas Gerais: outside MG, check the shipping before you buy. I have no partnership with them, but I buy my equipment there and like their support. Mercado Livre sells all over Brazil.") ]
+    , shopTips shared model [ p [ class "og-muted", testid "og-panels-store-note" ] [ text (tr shared "offgrid.panels.storeNote" "Minha Casa Solar is a store in Minas Gerais: outside MG, check the shipping before you buy. I have no partnership with them, but I buy my equipment there and like their support. Mercado Livre sells all over Brazil.") ] ]
+    , topCounter shared 0 "og-panel-top" model.panels Panels (tr shared "offgrid.panels.count" "panels") (Just ( cover, "og-panel-top-suggest" ))
     , div [ class "og-picks", testid "og-panel-picks" ]
-        (List.map (panelCard shared model) (List.sortBy (\pm -> pm.price / max 1 pm.watts) Catalog.panels)
+        (List.map (panelCard shared model) (cheapestFirst (\_ -> True) panelPerUnit .warrantyYears Catalog.panels)
             ++ [ customCard shared (raw "panelModel" model == "custom") (PickPanel "custom") "og-panel-pick-custom" ]
         )
     , if raw "panelModel" model == "custom" then
         div [ class "og-grid3" ]
-            [ field "panelW" (tr shared "offgrid.panels.watts" "Panel (W)") [] (numInput model "panelW" "600")
-            , field "panelPrice" (trv shared "offgrid.panels.price" "Price each ({cur})" [ ( "cur", model.currency ) ]) [] (numInput model "panelPrice" "690")
-            , field "panelArea" (tr shared "offgrid.panels.area" "Size (m²)") [] (numInput model "panelArea" "2.6")
+            [ field "panelW" (tr shared "offgrid.panels.watts" "Panel (W)") [] (numInput shared model "panelW" "600")
+            , field "panelPrice" (trv shared "offgrid.panels.price" "Price each ({cur})" [ ( "cur", model.currency ) ]) [] (numInput shared model "panelPrice" "690")
+            , field "panelArea" (tr shared "offgrid.panels.area" "Size (m²)") [] (numInput shared model "panelArea" "2.6")
             ]
 
       else
         text ""
     , counter shared "og-panel" model.panels Panels (tr shared "offgrid.panels.count" "panels")
     , p [ class "og-hint" ]
-        [ text (trv shared "offgrid.panels.cover" "{n} panels make as much energy in a year as you use (not at the same hours)." [ ( "n", String.fromInt cover ) ])
+        [ text (trv shared "offgrid.panels.coverShort" "{n} panels cover your year." [ ( "n", String.fromInt cover ) ])
         , text " "
         , button [ class "og-link", onClick (Panels cover), testid "og-panel-suggest" ] [ text (trv shared "offgrid.use" "Use {n}" [ ( "n", String.fromInt cover ) ]) ]
         ]
     , field "loss"
-        (trv shared "offgrid.panels.loss" "Losses: {v}% (dirt, heat, cables, inverter)" [ ( "v", raw "loss" model ) ])
+        (trv shared "offgrid.panels.lossShort" "Losses: {v}%" [ ( "v", raw "loss" model ) ])
         []
         (input [ type_ "range", HA.min "10", HA.max "30", HA.step "1", value (raw "loss" model), onInput (SetField "loss"), testid "og-loss" ] [])
     , div [ class "og-grid2" ]
-        [ field "roofArea" (tr shared "offgrid.panels.roof" "Free roof or ground area (m², optional)") [] (numInput model "roofArea" "40")
+        [ field "roofArea" (tr shared "offgrid.panels.roof" "Free roof or ground area (m², optional)") [] (numInput shared model "roofArea" "40")
         , case roof of
             Just r ->
                 if used > r then
@@ -2756,7 +3222,7 @@ panelsLevel shared model result =
                     p [ class "og-ok" ] [ text (trv shared "offgrid.panels.space" "Uses about {need} of {have} m²." [ ( "need", fmtNum shared 0 used ), ( "have", fmtNum shared 0 r ) ]) ]
 
             Nothing ->
-                p [ class "og-hint", testid "og-space-hint" ] [ text (trv shared "offgrid.panels.spaceHint" "⚠️ Check the space: {n} panels need about {need} m² facing the sun." [ ( "n", String.fromInt model.panels ), ( "need", fmtNum shared 0 used ) ]) ]
+                p [ class "og-hint", testid "og-space-hint" ] [ text (trv shared "offgrid.panels.spaceShort" "{n} panels: about {need} m² in the sun." [ ( "n", String.fromInt model.panels ), ( "need", fmtNum shared 0 used ) ]) ]
         ]
     , Bars.view
         { testid = "og-solar-chart"
@@ -2782,14 +3248,44 @@ creditSwitch shared model =
 
 
 counter : Shared -> String -> Int -> (Int -> Msg) -> String -> Html Msg
-counter _ id_ n toMsg unit =
+counter shared =
+    counterMin shared 0
+
+
+counterMin : Shared -> Int -> String -> Int -> (Int -> Msg) -> String -> Html Msg
+counterMin _ least id_ n toMsg unit =
     div [ class "og-counter", testid (id_ ++ "-counter"), HA.attribute "data-count" (String.fromInt n) ]
-        [ button [ class "og-round", onClick (toMsg (n - 1)), disabled (n <= 0), testid (id_ ++ "-minus") ] [ text "−" ]
+        [ button [ class "og-round", onClick (toMsg (n - 1)), disabled (n <= least), testid (id_ ++ "-minus") ] [ text "−" ]
         , strong [ class "og-count" ] [ text (String.fromInt n) ]
         , span [ class "og-count-unit" ] [ text unit ]
         , button [ class "og-round", onClick (toMsg (n + 1)), testid (id_ ++ "-plus") ] [ text "+" ]
         ]
 
+
+
+{-| The same − / + as under the catalog, above it too: no scrolling past every
+model to change how many. An optional "Use N" with the plan's suggestion.
+-}
+topCounter : Shared -> Int -> String -> Int -> (Int -> Msg) -> String -> Maybe ( Int, String ) -> Html Msg
+topCounter shared least id_ n toMsg unit suggestion =
+    div [ class "og-top-count", testid id_ ]
+        [ counterMin shared
+            least
+            id_
+            n
+            toMsg
+            unit
+        , case suggestion of
+            Just ( k, tid ) ->
+                if k /= n && k > 0 then
+                    button [ class "og-link", onClick (toMsg k), testid tid ] [ text (trv shared "offgrid.use" "Use {n}" [ ( "n", String.fromInt k ) ]) ]
+
+                else
+                    text ""
+
+            Nothing ->
+                text ""
+        ]
 
 
 panelCard : Shared -> Model -> Catalog.PanelModel -> Html Msg
@@ -2798,12 +3294,14 @@ panelCard shared model pm =
         on =
             raw "panelModel" model == pm.id
     in
-    div [ classList [ ( "og-pick", True ), ( "is-on", on ) ], testid ("og-panel-pick-" ++ pm.id) ]
+    div [ classList [ ( "og-pick", True ), ( "is-on", on ) ], testid ("og-panel-pick-" ++ pm.id), HA.attribute "data-warranty" (String.fromFloat pm.warrantyYears), HA.attribute "data-rank" (String.fromFloat (Catalog.warrantyRank (panelPerUnit pm) pm.warrantyYears)) ]
         [ button [ class "og-pick-main", onClick (PickPanel pm.id), type_ "button" ]
             [ span [ class "og-pick-watts" ] [ text (fmtNum shared 0 pm.watts ++ " W") ]
             , span [ class "og-pick-name" ] [ text pm.name ]
             , strong [ class "og-pick-price" ] [ text (money shared model pm.price) ]
             , span [ class "og-muted" ] [ text (trv shared "offgrid.pick.perWatt" "{v} per W · PIX" [ ( "v", model.currency ++ " " ++ fmtNum shared 2 (pm.price / pm.watts) ) ]) ]
+            , warrantyTag shared pm.warrantyYears pm.perfWarrantyYears
+            , bestValueBadge shared (panelValueId == Just pm.id)
             , if pm.preSale then
                 span [ class "og-pick-tag" ] [ text (tr shared "offgrid.pick.preSale" "pre-sale") ]
 
@@ -2840,6 +3338,7 @@ batteryCard shared model bm =
         , HA.attribute "data-fits" (if fit == Nothing then "0" else "1")
         , HA.attribute "data-per-unit" (String.fromFloat (bm.price / max 0.1 bm.kwh))
         , HA.attribute "data-bank-price" (String.fromFloat (bankPrice model bm))
+        , HA.attribute "data-rank" (String.fromFloat (Catalog.warrantyRank (bankPrice model bm) bm.warrantyYears))
         ]
         [ button [ class "og-pick-main", onClick (PickBattery bm.id), type_ "button", disabled (fit == Nothing) ]
             [ case ( station, fit ) of
@@ -2860,6 +3359,8 @@ batteryCard shared model bm =
             , strong [ class "og-pick-price" ] [ text ("~" ++ money shared model bm.price) ]
             , span [ class "og-muted" ] [ text (trv shared "offgrid.pick.range" "seen at {r}" [ ( "r", bm.priceRange ) ]) ]
             , span [ class "og-muted" ] [ text (trv shared "offgrid.pick.perKwh" "{v} per kWh" [ ( "v", money shared model (bm.price / bm.kwh) ) ]) ]
+            , warrantyTag shared bm.warrantyYears 0
+            , bestValueBadge shared (bestValueId (batteryFits model) (bankPrice model) .warrantyYears .id Catalog.batteries == Just bm.id)
             ]
         , a [ class "og-pick-link", href (Catalog.mlLink bm.url), HA.target "_blank", HA.rel (linkRel bm.store), testid "og-pick-link" ] [ text (bm.store ++ " ↗") ]
         , alsoAt shared model bm.id
@@ -2889,11 +3390,13 @@ stationPacksView shared model st =
                                 , span [ class "og-pick-name" ] [ text pk.name ]
                                 , strong [ class "og-pick-price" ] [ text ("~" ++ money shared model pk.price) ]
                                 , span [ class "og-muted" ] [ text (trv shared "offgrid.packs.max" "up to {n} per station" [ ( "n", String.fromInt pk.maxPacks ) ]) ]
+                                , warrantyTag shared pk.warrantyYears 0
+                                , bestValueBadge shared (List.length packs > 1 && bestValueId (\_ -> True) (\x -> x.price / max 0.1 x.kwh) .warrantyYears .id packs == Just pk.id)
                                 ]
                             , a [ class "og-pick-link", href (Catalog.mlLink pk.url), HA.target "_blank", HA.rel (linkRel pk.store), testid "og-pick-link" ] [ text (pk.store ++ " ↗") ]
                             ]
                     )
-                    packs
+                    (cheapestFirst (\_ -> True) (\x -> x.price / max 0.1 x.kwh) .warrantyYears packs)
                 )
             , case chosen of
                 Just pk ->
@@ -2912,15 +3415,125 @@ stationPacksView shared model st =
             ]
 
 
-{-| Cards that fit first, each group cheapest per kW / kWh / W first.
+{-| Cards that fit first; in each group the best value first: the price per
+W / kW / kWh for each year of warranty (`Catalog.warrantyRank`), so a longer
+warranty wins at a similar price.
 -}
-cheapestFirst : (a -> Bool) -> (a -> Float) -> List a -> List a
-cheapestFirst fits perUnit items =
+cheapestFirst : (a -> Bool) -> (a -> Float) -> (a -> Float) -> List a -> List a
+cheapestFirst fits perUnit years items =
     let
         ( ok, off ) =
             List.partition fits items
+
+        rank x =
+            Catalog.warrantyRank (perUnit x) (years x)
     in
-    List.sortBy perUnit ok ++ List.sortBy perUnit off
+    List.sortBy rank ok ++ List.sortBy rank off
+
+
+{-| The id of the best value that fits (the first card of `cheapestFirst`):
+its card gets the "best value with warranty" badge.
+-}
+bestValueId : (a -> Bool) -> (a -> Float) -> (a -> Float) -> (a -> String) -> List a -> Maybe String
+bestValueId fits perUnit years toId items =
+    cheapestFirst fits perUnit years items
+        |> List.filter fits
+        |> List.head
+        |> Maybe.map toId
+
+
+panelValueId : Maybe String
+panelValueId =
+    bestValueId (\_ -> True) panelPerUnit .warrantyYears .id Catalog.panels
+
+
+panelPerUnit : Catalog.PanelModel -> Float
+panelPerUnit pm =
+    pm.price / max 1 pm.watts
+
+
+batteryFits : Model -> Catalog.BatteryModel -> Bool
+batteryFits model bm =
+    stationOf model == Nothing && batteryFit model bm /= Nothing
+
+
+inverterPerUnit : Catalog.InverterModel -> Float
+inverterPerUnit im =
+    im.price / max 0.1 im.kw
+
+
+stationPerUnit : Catalog.PowerStation -> Float
+stationPerUnit st =
+    st.price / max 0.1 st.kwh
+
+
+{-| A distinct label with the warranty: the longer, the stronger it looks
+(10 years or more, 5 to 9, under 5 or not stated). Panels show the product
+warranty and the linear power warranty.
+-}
+warrantyTag : Shared -> Float -> Float -> Html msg
+warrantyTag shared years perfYears =
+    let
+        tier =
+            if years >= 10 then
+                "is-long"
+
+            else if years >= 5 then
+                "is-mid"
+
+            else if years > 0 then
+                "is-short"
+
+            else
+                "is-unknown"
+
+        num_ y =
+            if toFloat (round y) == y then
+                String.fromInt (round y)
+
+            else
+                fmtNum shared 1 y
+
+        label =
+            if years <= 0 then
+                tr shared "offgrid.warranty.unknown" "Warranty not stated"
+
+            else if perfYears > 0 && years >= 1 then
+                trv shared "offgrid.warranty.panel" "{p} yrs product · {q} yrs power" [ ( "p", num_ years ), ( "q", num_ perfYears ) ]
+
+            else if years < 1 then
+                let
+                    months =
+                        max 1 (round (years * 12))
+                in
+                if months == 1 then
+                    tr shared "offgrid.warranty.month1" "1 month warranty"
+
+                else
+                    trv shared "offgrid.warranty.months" "{n} months warranty" [ ( "n", String.fromInt months ) ]
+
+            else if years == 1 then
+                tr shared "offgrid.warranty.year1" "1 year warranty"
+
+            else
+                trv shared "offgrid.warranty.years" "{n} years warranty" [ ( "n", num_ years ) ]
+    in
+    span
+        [ class ("og-warranty " ++ tier)
+        , testid "og-warranty"
+        , HA.attribute "data-years" (String.fromFloat years)
+        , HA.attribute "data-perf-years" (String.fromFloat perfYears)
+        ]
+        [ text ("🛡️ " ++ label) ]
+
+
+bestValueBadge : Shared -> Bool -> Html msg
+bestValueBadge shared isBest =
+    if isBest then
+        span [ class "og-best-value", testid "og-best-value" ] [ text ("⭐ " ++ tr shared "offgrid.warranty.best" "best value with warranty") ]
+
+    else
+        text ""
 
 
 {-| The same item in other stores, dearer or the same price: one link each.
@@ -2964,27 +3577,117 @@ customCard shared on msg id_ =
         ]
 
 
+{-| A one-line hint: its title only; the rest opens on hover, focus or a tap.
+-}
+infoTip : Model -> { id : String, wrapId : String, title : String, body : List (Html Msg) } -> Html Msg
+infoTip model o =
+    let
+        open =
+            model.openTip == o.id
+    in
+    div [ classList [ ( "og-tip", True ), ( "is-open", open ) ], testid o.wrapId ]
+        [ button
+            [ class "og-tip-line"
+            , type_ "button"
+            , onClick (ToggleTip o.id)
+            , HA.attribute "aria-expanded" (if open then "true" else "false")
+            , HA.attribute "aria-controls" (o.id ++ "-more")
+            , testid o.id
+            ]
+            [ strong [] [ text o.title ]
+            , span [ class "og-tip-i", HA.attribute "aria-hidden" "true" ] [ text "ⓘ" ]
+            ]
+        , div [ class "og-tip-more", HA.id (o.id ++ "-more"), HA.attribute "role" "note", testid (o.id ++ "-more") ] o.body
+        ]
+
+
 {-| The Freira would rather you saved money than bought through the affiliate links.
 -}
-priceDisclaimer : Shared -> Html Msg
-priceDisclaimer shared =
-    div [ class "og-disclaimer", testid "og-price-disclaimer" ]
-        [ strong [] [ text ("💸 " ++ tr shared "offgrid.disclaimer.title" "Shop around for the best price!") ]
-        , p [] [ text (tr shared "offgrid.disclaimer.body" "I'd rather you saved your money to have more equipment than bought more expensive equipment to help The Freira :)") ]
-        , p [ class "og-muted" ] [ text (trv shared "offgrid.disclaimer.date" "Prices seen on {date} (panels: Minha Casa Solar, PIX; batteries: Mercado Livre listings). They change every week; some links may be affiliate links." [ ( "date", Catalog.pricesDate ) ]) ]
+priceDisclaimer : Shared -> Model -> Html Msg
+priceDisclaimer shared model =
+    priceTip shared model []
+
+
+priceTip : Shared -> Model -> List (Html Msg) -> Html Msg
+priceTip shared model extra =
+    infoTip model
+        { id = "og-price-tip"
+        , wrapId = "og-price-disclaimer"
+        , title = "💸 " ++ tr shared "offgrid.disclaimer.title" "Shop around for the best price!"
+        , body =
+            [ p [] [ text (tr shared "offgrid.disclaimer.body" "I'd rather you saved your money to have more equipment than bought more expensive equipment to help The Freira :)") ]
+            , p [ class "og-muted" ] [ text (trv shared "offgrid.disclaimer.date" "Prices seen on {date} (panels: Minha Casa Solar, PIX; batteries: Mercado Livre listings). They change every week; some links may be affiliate links." [ ( "date", Catalog.pricesDate ) ]) ]
+            ]
+                ++ extra
+        }
+
+
+{-| Above every catalog: the price, warranty and stores hints, one line each.
+`extra` goes in the stores hint (the panels level adds its note about the stores).
+-}
+shopTips : Shared -> Model -> List (Html Msg) -> Html Msg
+shopTips shared model extra =
+    div [ class "og-tips-row" ]
+        [ priceTip shared model []
+        , infoTip model
+            { id = "og-warranty-tip"
+            , wrapId = "og-warranty-hint"
+            , title = "🛡️ " ++ tr shared "offgrid.warranty.tipTitle" "Longer warranty first"
+            , body = [ p [] [ text (tr shared "offgrid.warranty.hint" "Longer warranty first: the cards are sorted by the price per W, kW or kWh for each year of warranty (not stated or under a year counts as 1 year), the ones that fit first.") ] ]
+            }
+        , storesTip shared model extra
         ]
+
+
+{-| Where to ask for a store or a feature: GitHub issues of the open repo. -}
+issuesUrl : String
+issuesUrl =
+    "https://github.com/mateusfreira/nun-solar-open/issues/new"
+
+
+{-| A new issue from one of the forms in .github/ISSUE_TEMPLATE ("choose" lists them all). -}
+issueTemplate : String -> String
+issueTemplate file =
+    if file == "" then
+        issuesUrl ++ "/choose"
+
+    else
+        issuesUrl ++ "?template=" ++ file
+
+
+storesTip : Shared -> Model -> List (Html Msg) -> Html Msg
+storesTip shared model extra =
+    infoTip model
+        { id = "og-stores-tip"
+        , wrapId = "og-stores-hint"
+        , title = "🏪 " ++ tr shared "offgrid.stores.tipTitle" "Don't see a store you like? Tell me on GitHub"
+        , body =
+            extra
+                ++ [ p [] [ text (tr shared "offgrid.stores.body" "Found it cheaper somewhere, or know a store you trust? Open an issue on GitHub and I'll check it and add it to the list. Ideas for the planner are welcome too.") ]
+                   , div [ class "og-tip-links" ]
+                        [ a [ href (issueTemplate "2-loja.yml"), HA.target "_blank", HA.rel "noopener", class "og-tip-link", testid "og-stores-issue-link" ]
+                            [ text ("🏪 " ++ tr shared "offgrid.stores.suggest" "Suggest a store") ]
+                        , a [ href (issueTemplate "3-ideia.yml"), HA.target "_blank", HA.rel "noopener", class "og-tip-link", testid "og-feature-issue-link" ]
+                            [ text ("💡 " ++ tr shared "offgrid.stores.feature" "Ask for a feature") ]
+                        ]
+                   ]
+        }
 
 
 
 -- level 4
 
 
-{-| Level 4: what the budget buys, three ways (inverter + batteries, the 24 V
-kit, a power station), with the best one marked; picking one goes on to the
-panels, inverter and batteries to customize it.
+type alias BudgetOption =
+    { key : String, title : String, parts : String, combo : Sim.Combo, use : Msg }
+
+
+{-| What the budget buys, three ways (inverter + batteries, the 24 V kit, a power
+station), and the best of them: the one that goes furthest off-grid. Levels 5
+and 9 both answer with it, so they never disagree.
 -}
-budgetLevel : Shared -> Model -> List (Html Msg)
-budgetLevel shared model =
+budgetOptions : Shared -> Model -> ( List BudgetOption, Maybe String )
+budgetOptions shared model =
     let
         budget =
             numMaybe "budget" model
@@ -3009,7 +3712,7 @@ budgetLevel shared model =
                         (\c ->
                             { key = "plan"
                             , title = "🔌 " ++ tr shared "offgrid.budget.plan" "Inverter + batteries (installer)"
-                            , parts = trv shared "offgrid.budget.planParts" "{inv} + {b} × {bat} + {p} panels" [ ( "inv", Maybe.map .name planInv |> Maybe.withDefault "?" ), ( "b", String.fromInt c.batteries ), ( "bat", Maybe.map .name (Catalog.batteryById (raw "batModel" model)) |> Maybe.withDefault (fmtNum shared 1 (num "batKwh" model) ++ " kWh") ), ( "p", String.fromInt c.panels ) ]
+                            , parts = trv shared "offgrid.budget.planParts" "{inv} + {b} × {bat} + {p} panels" [ ( "inv", Maybe.map (.name >> invLabel shared model) planInv |> Maybe.withDefault "?" ), ( "b", String.fromInt c.batteries ), ( "bat", Maybe.map .name (Catalog.batteryById (raw "batModel" model)) |> Maybe.withDefault (fmtNum shared 1 (num "batKwh" model) ++ " kWh") ), ( "p", String.fromInt c.panels ) ]
                             , combo = c
                             , use = UsePlan c.panels c.batteries
                             }
@@ -3042,10 +3745,35 @@ budgetLevel shared model =
         bestKey =
             options |> List.sortBy (\o -> ( -(Sim.effectivePct o.combo), o.combo.cost )) |> List.head |> Maybe.map .key
     in
+    ( options, bestKey )
+
+
+bestBudgetOption : Shared -> Model -> Maybe BudgetOption
+bestBudgetOption shared model =
+    let
+        ( options, bestKey ) =
+            budgetOptions shared model
+    in
+    List.filter (\o -> Just o.key == bestKey) options |> List.head
+
+
+{-| Level 4: what the budget buys, three ways (inverter + batteries, the 24 V
+kit, a power station), with the best one marked; picking one goes on to the
+panels, inverter and batteries to customize it.
+-}
+budgetLevel : Shared -> Model -> List (Html Msg)
+budgetLevel shared model =
+    let
+        budget =
+            numMaybe "budget" model
+
+        ( options, bestKey ) =
+            budgetOptions shared model
+    in
     [ h3 [] [ text ("💰 " ++ tr shared "offgrid.budget.title" "Your budget") ]
     , p [ class "og-hint" ] [ text (tr shared "offgrid.budget.hint" "Say what you can spend: we show what it buys, three ways. Pick one, then change the panels, inverter and batteries on the next levels.") ]
     , div [ class "og-grid3" ]
-        [ field "budget" (trv shared "offgrid.journey.budget" "Your budget ({cur})" [ ( "cur", model.currency ) ]) [] (input [ type_ "text", HA.attribute "inputmode" "decimal", value (raw "budget" model), placeholder "30000", onInput (SetField "budget"), testid "og-budget" ] [])
+        [ field "budget" (trv shared "offgrid.journey.budget" "Your budget ({cur})" [ ( "cur", model.currency ) ]) [] (numBox shared model { key = "budget", ph = fmtNum shared 0 30000, tid = "og-budget" })
         ]
     , p [ class "og-hint", testid "og-budget-outlets" ]
         [ text (trv shared "offgrid.budget.outlets" "Your outlets: {o}. Only what suits them is shown." [ ( "o", outletsText (raw "outlets" model) ) ])
@@ -3120,9 +3848,14 @@ batteriesLevel shared model result =
 
                 Nothing ->
                     text ""
-    , priceDisclaimer shared
+    , shopTips shared model []
+    , if stationOf model /= Nothing then
+        text ""
+
+      else
+        topCounter shared 0 "og-battery-top" model.batteries Batteries (tr shared "offgrid.batteries.count" "batteries") (Just ( sizes.night, "og-battery-top-suggest" ))
     , div [ class "og-picks", testid "og-battery-picks" ]
-        (List.map (batteryCard shared model) (cheapestFirst (\bm -> stationOf model == Nothing && batteryFit model bm /= Nothing) (bankPrice model) Catalog.batteries)
+        (List.map (batteryCard shared model) (cheapestFirst (batteryFits model) (bankPrice model) .warrantyYears Catalog.batteries)
             ++ (if stationOf model == Nothing then
                     [ customCard shared (raw "batModel" model == "custom") (PickBattery "custom") "og-battery-pick-custom" ]
 
@@ -3135,10 +3868,10 @@ batteriesLevel shared model result =
 
       else if raw "batModel" model == "custom" then
         div [ class "og-grid4" ]
-            [ field "batKwh" (tr shared "offgrid.batteries.kwh" "Battery (kWh)") [] (numInput model "batKwh" "4.8")
-            , field "batUsable" (tr shared "offgrid.batteries.usable" "Usable %") [] (numInput model "batUsable" "90")
-            , field "batKw" (tr shared "offgrid.batteries.kw" "Max power (kW)") [] (numInput model "batKw" "2.4")
-            , field "batPrice" (trv shared "offgrid.panels.price" "Price each ({cur})" [ ( "cur", model.currency ) ]) [] (numInput model "batPrice" "6400")
+            [ field "batKwh" (tr shared "offgrid.batteries.kwh" "Battery (kWh)") [] (numInput shared model "batKwh" "4.8")
+            , field "batUsable" (tr shared "offgrid.batteries.usable" "Usable %") [] (numInput shared model "batUsable" "90")
+            , field "batKw" (tr shared "offgrid.batteries.kw" "Max power (kW)") [] (numInput shared model "batKw" "2.4")
+            , field "batPrice" (trv shared "offgrid.panels.price" "Price each ({cur})" [ ( "cur", model.currency ) ]) [] (numInput shared model "batPrice" "6400")
             ]
 
       else
@@ -3232,8 +3965,8 @@ stationLevel shared model =
     [ h3 [] [ text ("🔋 " ++ tr shared "offgrid.station.title" "Choose a power station") ]
     , p [ class "og-hint" ] [ text (tr shared "offgrid.station.hint" "A power station is a battery, an inverter and a solar charger in one box. Plug the panels into it and your things into it: no installer needed.") ]
     , p [ class "og-station-note", testid "og-station-note" ] [ text ("ℹ️ " ++ tr shared "offgrid.station.note" "The Freira has hands-on experience only with EcoFlow (it runs at home). Bluetti is a well-known alternative.") ]
-    , priceDisclaimer shared
-    , div [ class "og-picks", testid "og-station-picks" ] (List.map (stationCard shared model) (cheapestFirst (\st -> acFits model st.ac) (\st -> st.price / max 0.1 st.kwh) Catalog.powerStations))
+    , shopTips shared model []
+    , div [ class "og-picks", testid "og-station-picks" ] (List.map (stationCard shared model) (cheapestFirst (\st -> acFits model st.ac) stationPerUnit .warrantyYears Catalog.powerStations))
     , case stationOf model of
         Just st ->
             let
@@ -3292,7 +4025,7 @@ stationCard shared model st =
         on =
             stationOf model |> Maybe.map (\x -> x.id == st.id) |> Maybe.withDefault False
     in
-    div [ classList [ ( "og-pick", True ), ( "is-on", on ), ( "is-off", not (acFits model st.ac) ) ], testid ("og-station-pick-" ++ st.id), HA.attribute "data-brand" st.brand, HA.attribute "data-fits" (if acFits model st.ac then "1" else "0") ]
+    div [ classList [ ( "og-pick", True ), ( "is-on", on ), ( "is-off", not (acFits model st.ac) ) ], testid ("og-station-pick-" ++ st.id), HA.attribute "data-brand" st.brand, HA.attribute "data-fits" (if acFits model st.ac then "1" else "0"), HA.attribute "data-rank" (String.fromFloat (Catalog.warrantyRank (stationPerUnit st) st.warrantyYears)) ]
         [ button [ class "og-pick-main", onClick (PickStation st.id), type_ "button", disabled (not (acFits model st.ac)) ]
             [ outletTag shared model st.ac
             , span [ class "og-pick-watts" ] [ text (fmtNum shared 2 st.kwh ++ " kWh") ]
@@ -3304,6 +4037,8 @@ stationCard shared model st =
 
               else
                 text ""
+            , warrantyTag shared st.warrantyYears 0
+            , bestValueBadge shared (bestValueId (\x -> acFits model x.ac) stationPerUnit .warrantyYears .id Catalog.powerStations == Just st.id)
             , span [ classList [ ( "og-pick-tag", True ), ( "is-stock", st.brand == "EcoFlow" ) ] ]
                 [ text
                     (if st.brand == "EcoFlow" then
@@ -3348,16 +4083,22 @@ inverterPicks shared model =
     in
     [ h3 [] [ text ("🔌 " ++ tr shared "offgrid.inverter.choose" "Choose the inverter") ]
     , p [ class "og-hint" ] [ text (tr shared "offgrid.inverter.hint" "The inverter turns the panels' and batteries' DC into the house's AC. Several units can work in parallel: two smaller ones often cost less than one big one.") ]
-    , priceDisclaimer shared
+    , shopTips shared model []
+    , case chosen of
+        Just _ ->
+            topCounter shared (minUnits model) "og-inverter-top" (inverterUnits model) InverterUnits (tr shared "offgrid.inverter.units" "units") Nothing
+
+        Nothing ->
+            text ""
     , div [ class "og-picks", testid "og-inverter-picks" ]
-        (List.map (inverterCard shared model) (cheapestFirst (\im -> acFits model im.ac) (\im -> im.price / max 0.1 im.kw) Catalog.inverters)
+        (List.map (inverterCard shared model) (cheapestFirst (invFits model) inverterPerUnit .warrantyYears Catalog.inverters)
             ++ [ customCard shared (cat == Nothing) (PickInverter "custom") "og-inverter-pick-custom" ]
         )
     , if cat == Nothing then
         div [ class "og-grid3" ]
-            [ field "inv0Kw" (tr shared "offgrid.inverter.kw" "Power (kW)") [] (numInput model "inv0Kw" "5")
-            , field "inv0Surge" (tr shared "offgrid.inverter.surge" "Surge (kW)") [] (numInput model "inv0Surge" "10")
-            , field "inv0Price" (trv shared "offgrid.panels.price" "Price each ({cur})" [ ( "cur", model.currency ) ]) [] (numInput model "inv0Price" "3300")
+            [ field "inv0Kw" (tr shared "offgrid.inverter.kw" "Power (kW)") [] (numInput shared model "inv0Kw" "5")
+            , field "inv0Surge" (tr shared "offgrid.inverter.surge" "Surge (kW)") [] (numInput shared model "inv0Surge" "10")
+            , field "inv0Price" (trv shared "offgrid.panels.price" "Price each ({cur})" [ ( "cur", model.currency ) ]) [] (numInput shared model "inv0Price" "3300")
             ]
 
       else
@@ -3439,7 +4180,7 @@ inverterCount shared model i cat =
     div [ class "og-units-box og-inv-count", testid "og-inverter-plan" ]
         [ div [ class "og-inv-count-row" ]
             [ strong [] [ text (tr shared "offgrid.inverter.buy" "Inverters you will buy") ]
-            , counter shared "og-inverter" n InverterUnits (tr shared "offgrid.inverter.units" "units")
+            , counterMin shared (minUnits model) "og-inverter" n InverterUnits (tr shared "offgrid.inverter.units" "units")
             , if manual then
                 button [ class "og-btn og-btn-ghost og-btn-sm", onClick InverterAuto, testid "og-inverter-auto" ]
                     [ text (trv shared "offgrid.inverter.auto" "Use the suggestion ({n})" [ ( "n", String.fromInt need ) ]) ]
@@ -3447,12 +4188,28 @@ inverterCount shared model i cat =
               else
                 span [ class "og-muted", testid "og-inverter-auto-on" ] [ text (tr shared "offgrid.inverter.autoOn" "suggested by the plan") ]
             ]
-        , if n > 0 then
-            p [ class "og-muted", testid "og-inverter-total" ]
-                [ text (trv shared "offgrid.inverter.total" "{n} × {name}: {kw} kW, {cost}" [ ( "n", String.fromInt n ), ( "name", i.name ), ( "kw", fmtKw (toFloat n * i.kw) ), ( "cost", money shared model (toFloat n * i.price) ) ]) ]
+        , p [ class "og-muted", testid "og-inverter-total" ]
+            [ text
+                (trv shared
+                    "offgrid.inverter.total"
+                    "{n} × {name}: {kw} kW, {cost}"
+                    [ ( "n", String.fromInt n )
+                    , ( "name", i.name )
+                    , ( "kw", fmtKw (toFloat n * i.kw) )
+                    , ( "cost"
+                      , if invOwned model then
+                            tr shared "offgrid.inverter.ownedCost" "already yours (not in the cost)"
 
-          else
-            p [ class "og-hint", testid "og-inverter-none" ] [ text (tr shared "offgrid.inverter.none" "No inverter in the cost: use this if you already have one.") ]
+                        else
+                            money shared model (toFloat n * i.price)
+                      )
+                    ]
+                )
+            ]
+        , label [ class "og-check", testid "og-inverter-owned" ]
+            [ input [ type_ "checkbox", HA.checked (invOwned model), Html.Events.onCheck SetInvOwned, testid "og-inverter-owned-box" ] []
+            , text (" " ++ tr shared "offgrid.inverter.owned" "I already have this inverter (leave it out of the cost)")
+            ]
         , case parallelMax of
             Just pm ->
                 if n > 1 && pm <= 1 then
@@ -3490,8 +4247,8 @@ inverterCard shared model im =
             else
                 im.url
     in
-    div [ classList [ ( "og-pick", True ), ( "is-on", on ), ( "is-off", not (acFits model im.ac) ) ], testid ("og-inverter-pick-" ++ im.id), HA.attribute "data-fits" (if acFits model im.ac then "1" else "0"), HA.attribute "data-per-unit" (String.fromFloat (im.price / max 0.1 im.kw)) ]
-        [ button [ class "og-pick-main", onClick (PickInverter im.id), type_ "button", disabled (not (acFits model im.ac)) ]
+    div [ classList [ ( "og-pick", True ), ( "is-on", on ), ( "is-off", not (invFits model im) ) ], testid ("og-inverter-pick-" ++ im.id), HA.attribute "data-fits" (if invFits model im then "1" else "0"), HA.attribute "data-split" (if pairsSplit model im then String.fromInt im.splitMin else "0"), HA.attribute "data-per-unit" (String.fromFloat (im.price / max 0.1 im.kw)), HA.attribute "data-rank" (String.fromFloat (Catalog.warrantyRank (inverterPerUnit im) im.warrantyYears)) ]
+        [ button [ class "og-pick-main", onClick (PickInverter im.id), type_ "button", disabled (not (invFits model im)) ]
             [ outletTag shared model im.ac
             , if im.id == "felicity-5048" then
                 span [ class "og-pick-tag is-stock og-freira", testid "og-freira-uses" ] [ text ("🏠 " ++ tr shared "offgrid.inverter.freiraUses" "The Freira uses 2 of these in parallel at home") ]
@@ -3504,6 +4261,13 @@ inverterCard shared model im =
             , span [ class "og-muted" ] [ text (trv shared "offgrid.pick.range" "seen at {r}" [ ( "r", im.priceRange ) ]) ]
             , span [ class "og-muted" ] [ text (trv shared "offgrid.pick.perKw" "{v} per kW" [ ( "v", money shared model (im.price / max 0.1 im.kw) ) ]) ]
             , span [ class "og-muted" ] [ text (im.ac ++ " · " ++ trv shared "offgrid.inverter.parallel" "up to {n} in parallel" [ ( "n", String.fromInt im.parallelMax ) ]) ]
+            , warrantyTag shared im.warrantyYears 0
+            , bestValueBadge shared (bestValueId (invFits model) inverterPerUnit .warrantyYears .id Catalog.inverters == Just im.id)
+            , if pairsSplit model im then
+                span [ class "og-pick-tag is-split", testid "og-inverter-split-note" ] [ text ("⚡ " ++ trv shared "offgrid.inverter.splitPair" "127/220 V with {n} or more in split phase" [ ( "n", String.fromInt im.splitMin ) ]) ]
+
+              else
+                text ""
             , span
                 [ classList [ ( "og-pick-tag", True ), ( "is-stock", im.kind == "hybrid" ) ] ]
                 [ text
@@ -3544,15 +4308,11 @@ journeyLevel shared model result =
         station =
             stationOf model
 
-        nowInv =
-            if model.keepGrid then
-                Sim.arrayInverter (planPanel model) (planBattery model) nowSetup (inverters model)
-
-            else
-                inv
-
         nowCost =
-            Sim.cost (simConfig model) (planPanel model) (planBattery model) nowInv nowSetup
+            planCost model
+
+        best =
+            bestBudgetOption shared model
 
         stepText c =
             case station of
@@ -3560,7 +4320,7 @@ journeyLevel shared model result =
                     trv shared "offgrid.journey.stepStation" "Panels: {p} · Power station: {name} · {cost}" [ ( "p", String.fromInt c.panels ), ( "name", st.name ), ( "cost", money shared model c.cost ) ]
 
                 Nothing ->
-                    trv shared "offgrid.journey.step" "Panels: {p} · Batteries: {b} · Inverter: {inv} · {cost}" [ ( "p", String.fromInt c.panels ), ( "b", String.fromInt c.batteries ), ( "inv", Maybe.map .name c.inverter |> Maybe.withDefault "?" ), ( "cost", money shared model c.cost ) ]
+                    trv shared "offgrid.journey.step" "Panels: {p} · Batteries: {b} · Inverter: {inv} · {cost}" [ ( "p", String.fromInt c.panels ), ( "b", String.fromInt c.batteries ), ( "inv", Maybe.map (.name >> invLabel shared model) c.inverter |> Maybe.withDefault "?" ), ( "cost", money shared model c.cost ) ]
 
         sizes =
             Sim.batteriesFor (simConfig model) (batteryOf model) (validBills model)
@@ -3591,10 +4351,17 @@ journeyLevel shared model result =
                 |> Maybe.map Tuple.second
     in
     [ h3 [] [ text ("🗺️ " ++ tr shared "offgrid.journey.title" "Your journey to off-grid") ]
-    , priceDisclaimer shared
+    , priceDisclaimer shared model
     , div [ class "og-grid3" ]
-        [ field "budget" (trv shared "offgrid.journey.budget" "Your budget ({cur})" [ ( "cur", model.currency ) ]) [] (input [ type_ "text", HA.attribute "inputmode" "decimal", value (raw "budget" model), placeholder "30000", onInput (SetField "budget"), testid "og-budget" ] [])
-        , field "extras" (tr shared "offgrid.journey.extras" "Installation & extras (%)") [] (numInput model "extras" "15")
+        [ field "budget" (trv shared "offgrid.journey.budget" "Your budget ({cur})" [ ( "cur", model.currency ) ]) [] (numBox shared model { key = "budget", ph = fmtNum shared 0 30000, tid = "og-budget" })
+        , field "extras"
+            (trv shared "offgrid.journey.extrasPct" "Installation & extras: {v}%" [ ( "v", fmtNum shared 0 (num "extras" model) ) ])
+            []
+            (div [ class "og-num" ]
+                [ input [ type_ "range", HA.min "0", HA.max "50", HA.step "5", value (fmtNum shared 0 (num "extras" model)), onInput (SetField "extras"), testid "og-input-extras" ] []
+                , span [ class "og-hint", testid "og-extras-hint" ] [ text (tr shared "offgrid.journey.extrasHint" "Cables, breakers, the panel mounts and the labour. Doing it yourself: about 10%; with an installer: 20–30%.") ]
+                ]
+            )
         , div [ class "og-field-wrap" ]
             [ p [ class "og-hint" ]
                 [ text
@@ -3606,8 +4373,10 @@ journeyLevel shared model result =
                             trv shared "offgrid.journey.now" "Your current pick (panels: {p}, batteries: {b}) costs {c}." [ ( "p", String.fromInt model.panels ), ( "b", String.fromInt model.batteries ), ( "c", money shared model nowCost ) ]
                     )
                 ]
+            , overBudget shared model
             ]
         ]
+    , keepGridView shared model
     , creditSwitch shared model
     , div [ class "og-journey" ]
         (List.map
@@ -3665,30 +4434,347 @@ journeyLevel shared model result =
             )
             steps
         )
-    , case ( budget, affordable ) of
-        ( Just b, Just a ) ->
-            div [ class "og-here", testid "og-you-are-here" ]
-                [ strong [] [ text (trv shared "offgrid.journey.here" "📍 With {budget} you get to {pct}% off-grid" [ ( "budget", money shared model b ), ( "pct", fmtNum shared 0 (Sim.effectivePct a) ) ]) ]
-                , p []
-                    [ text
-                        (case station of
-                            Just st ->
-                                trv shared "offgrid.journey.buyStation" "Buy {name} and {p} panels ({cost}); save about {save} a year." [ ( "name", st.name ), ( "p", String.fromInt a.panels ), ( "cost", money shared model a.cost ), ( "save", money shared model a.savingsPerYear ) ]
+    , case ( budget, best ) of
+        ( Just b, Just o ) ->
+            div [ class "og-here", testid "og-you-are-here", HA.attribute "data-key" o.key, HA.attribute "data-pct" (fmtNum shared 0 (Sim.effectivePct o.combo)) ]
+                [ strong [] [ text (trv shared "offgrid.journey.here" "📍 With {budget} you get to {pct}% off-grid" [ ( "budget", money shared model b ), ( "pct", fmtNum shared 0 (Sim.effectivePct o.combo) ) ]) ]
+                , p [] [ text (trv shared "offgrid.journey.bestWay" "The best way for your budget: {title}. {parts} ({cost}); saves about {save} a year." [ ( "title", o.title ), ( "parts", o.parts ), ( "cost", money shared model o.combo.cost ), ( "save", money shared model o.combo.savingsPerYear ) ]) ]
+                , button [ class "og-btn og-btn-primary og-btn-sm", onClick o.use, testid "og-here-use" ] [ text (tr shared "offgrid.journey.useBest" "Put it on the house") ]
+                , case ( o.key, affordable ) of
+                    ( "plan", _ ) ->
+                        text ""
 
-                            Nothing ->
-                                trv shared "offgrid.journey.buy" "Buy panels: {p}, batteries: {b} ({cost}); save about {save} a year." [ ( "p", String.fromInt a.panels ), ( "b", String.fromInt a.batteries ), ( "cost", money shared model a.cost ), ( "save", money shared model a.savingsPerYear ) ]
-                        )
-                    ]
+                    ( _, Just a ) ->
+                        p [ class "og-muted", testid "og-here-path" ]
+                            [ text (trv shared "offgrid.journey.pathPlan" "On the milestones below (inverter + batteries) the same money gets to {pct}% ({cost})." [ ( "pct", fmtNum shared 0 (Sim.effectivePct a) ), ( "cost", money shared model a.cost ) ]) ]
+
+                    _ ->
+                        text ""
                 ]
 
         ( Just b, Nothing ) ->
-            p [ class "og-hint", testid "og-too-small" ] [ text (trv shared "offgrid.journey.tooSmall" "{budget} does not buy a first panel, battery and inverter yet." [ ( "budget", money shared model b ) ]) ]
+            case affordable of
+                Just a ->
+                    div [ class "og-here", testid "og-you-are-here" ]
+                        [ strong [] [ text (trv shared "offgrid.journey.here" "📍 With {budget} you get to {pct}% off-grid" [ ( "budget", money shared model b ), ( "pct", fmtNum shared 0 (Sim.effectivePct a) ) ]) ]
+                        , p []
+                            [ text
+                                (case station of
+                                    Just st ->
+                                        trv shared "offgrid.journey.buyStation" "Buy {name} and {p} panels ({cost}); save about {save} a year." [ ( "name", st.name ), ( "p", String.fromInt a.panels ), ( "cost", money shared model a.cost ), ( "save", money shared model a.savingsPerYear ) ]
+
+                                    Nothing ->
+                                        trv shared "offgrid.journey.buy" "Buy {p} panels and {b} batteries ({cost}); save about {save} a year." [ ( "p", String.fromInt a.panels ), ( "b", String.fromInt a.batteries ), ( "cost", money shared model a.cost ), ( "save", money shared model a.savingsPerYear ) ]
+                                )
+                            ]
+                        ]
+
+                Nothing ->
+                    p [ class "og-hint", testid "og-too-small" ] [ text (trv shared "offgrid.journey.tooSmall" "{budget} does not buy a first panel, battery and inverter yet." [ ( "budget", money shared model b ) ]) ]
 
         _ ->
             p [ class "og-hint" ] [ text (tr shared "offgrid.journey.noBudget" "Type a budget to see where it gets you.") ]
     , startSmall shared model budget steps monthsN payback
     , p [ class "og-hint" ] [ text (trv shared "offgrid.journey.days3" "For 100% off-grid we recommend at least 3 days of battery ({n} batteries). With the grid as a backup you don't need 100%: every step saves money." [ ( "n", String.fromInt sizes.days3 ) ]) ]
+    , shoppingList shared model result
     ]
+
+
+{-| Is there anything on the house to buy?
+-}
+hasPlan : Model -> Bool
+hasPlan model =
+    stationOf model /= Nothing || model.panels + model.batteries > 0
+
+
+type alias ShopItem =
+    { kind : String, name : String, qty : Int, unit : Float, url : String, store : String, warranty : Maybe ( Float, Float ) }
+
+
+{-| The plan on the house as a list to buy: each item, how many, the price, the
+store; installation and extras on top. Its total is `planCost`.
+-}
+shopItems : Shared -> Model -> List ShopItem
+shopItems shared model =
+    let
+        setup =
+            planSetup model
+
+        panel =
+            panelOf model
+
+        panelItem =
+            case Catalog.panelById (raw "panelModel" model) of
+                Just pm ->
+                    { kind = "panel", name = pm.name, qty = setup.panels, unit = panel.price, url = pm.url, store = pm.store, warranty = Just ( pm.warrantyYears, pm.perfWarrantyYears ) }
+
+                Nothing ->
+                    { kind = "panel", name = trv shared "offgrid.shop.panel" "{w} panel" [ ( "w", wattsText shared panel.watts ) ], qty = setup.panels, unit = panel.price, url = "", store = "", warranty = Nothing }
+
+        rest =
+            case stationOf model of
+                Just st ->
+                    let
+                        ( pack, n ) =
+                            stationPacksOf model st
+                    in
+                    { kind = "station", name = st.name, qty = 1, unit = st.price, url = st.url, store = st.store, warranty = Just ( st.warrantyYears, 0 ) }
+                        :: (case pack of
+                                Just pk ->
+                                    [ { kind = "pack", name = pk.name, qty = n, unit = pk.price, url = pk.url, store = pk.store, warranty = Just ( pk.warrantyYears, 0 ) } ]
+
+                                Nothing ->
+                                    []
+                           )
+
+                Nothing ->
+                    let
+                        invItem =
+                            case ( planInverter model, Catalog.inverterById (raw "invModel" model) ) of
+                                ( Just i, Just im ) ->
+                                    if i.price > 0 && im.price > 0 then
+                                        [ { kind = "inverter", name = im.name, qty = max 1 (round (i.price / im.price)), unit = im.price, url = im.url, store = im.store, warranty = Just ( im.warrantyYears, 0 ) } ]
+
+                                    else
+                                        []
+
+                                ( Just i, Nothing ) ->
+                                    if i.price > 0 then
+                                        [ { kind = "inverter", name = i.name, qty = 1, unit = i.price, url = "", store = "", warranty = Nothing } ]
+
+                                    else
+                                        []
+
+                                _ ->
+                                    []
+
+                        bat =
+                            batteryOf model
+
+                        batItem =
+                            case Catalog.batteryById (raw "batModel" model) of
+                                Just bm ->
+                                    { kind = "battery", name = bm.name, qty = model.batteries, unit = bat.price, url = bm.url, store = bm.store, warranty = Just ( bm.warrantyYears, 0 ) }
+
+                                Nothing ->
+                                    { kind = "battery", name = trv shared "offgrid.shop.battery" "{kwh} kWh battery" [ ( "kwh", fmtNum shared 1 bat.kwh ) ], qty = model.batteries, unit = bat.price, url = "", store = "", warranty = Nothing }
+                    in
+                    invItem ++ [ batItem ]
+    in
+    if hasPlan model then
+        (panelItem :: rest) |> List.filter (\it -> it.qty > 0)
+
+    else
+        []
+
+
+{-| A plan with an inverter and batteries always says what happens to the
+inverter: bought (a line of the list), already owned (0 units on level 7), or
+missing (none chosen). Never left out without a word.
+-}
+type InverterGap
+    = InverterListed
+    | InverterOwned String
+    | InverterMissing
+
+
+inverterGap : Model -> List ShopItem -> InverterGap
+inverterGap model items =
+    if stationOf model /= Nothing || List.any (\it -> it.kind == "inverter") items || List.isEmpty items then
+        InverterListed
+
+    else
+        case ( manualUnits model, baseInverter model ) of
+            ( Just 0, Just i ) ->
+                InverterOwned i.name
+
+            ( _, Just i ) ->
+                -- an inverter at no price: the one already at home
+                InverterOwned i.name
+
+            ( _, Nothing ) ->
+                InverterMissing
+
+
+{-| The end of the game: the plan as a shopping list, to copy, print or send to
+an installer.
+-}
+shoppingList : Shared -> Model -> Sim.Result -> Html Msg
+shoppingList shared model result =
+    let
+        items =
+            shopItems shared model
+
+        gap =
+            inverterGap model items
+
+        gapText =
+            case gap of
+                InverterOwned name ->
+                    Just (trv shared "offgrid.shop.invOwned" "Inverter: {name}, the one you already have (not in the cost)" [ ( "name", name ) ])
+
+                InverterMissing ->
+                    Just ("⚠️ " ++ tr shared "offgrid.shop.invMissing" "No inverter yet: pick one on step 3.2 Inverter")
+
+                InverterListed ->
+                    Nothing
+
+        subtotal =
+            List.sum (List.map (\it -> toFloat it.qty * it.unit) items)
+
+        extrasPct =
+            num "extras" model
+
+        extras =
+            subtotal * extrasPct / 100
+
+        total =
+            subtotal + extras
+
+        monthsN =
+            max 1 (List.length result.months)
+
+        payback =
+            if result.savingsPerYear > 0 then
+                trv shared "offgrid.journey.payback" "pays back in {y} years" [ ( "y", fmtNum shared 1 (total / result.savingsPerYear) ) ]
+
+            else
+                ""
+
+        summary =
+            trv shared
+                "offgrid.shop.summary"
+                "{pct}% off the grid · bill about {bill}/month · saves {save}/year · {payback}"
+                [ ( "pct", fmtNum shared 0 result.offGridPct ), ( "bill", money shared model (result.billAfter / toFloat monthsN) ), ( "save", money shared model result.savingsPerYear ), ( "payback", payback ) ]
+
+        lineText it =
+            String.fromInt it.qty
+                ++ " × "
+                ++ it.name
+                ++ ": "
+                ++ money shared model (toFloat it.qty * it.unit)
+                ++ (if it.url /= "" then
+                        " (" ++ it.store ++ ": " ++ it.url ++ ")"
+
+                    else
+                        ""
+                   )
+
+        listText =
+            String.join "\n"
+                ([ tr shared "offgrid.shop.title" "My solar shopping list" ++ " (NunSolar)" ]
+                    ++ List.map (\it -> "- " ++ lineText it) items
+                    ++ (gapText |> Maybe.map (\g -> [ "- " ++ g ]) |> Maybe.withDefault [])
+                    ++ [ "- " ++ trv shared "offgrid.shop.extras" "Installation & extras ({pct}%)" [ ( "pct", fmtNum shared 0 extrasPct ) ] ++ ": " ++ money shared model extras
+                       , tr shared "offgrid.shop.total" "Total" ++ ": " ++ money shared model total
+                       , summary
+                       , tr shared "offgrid.shop.estimate" "Estimates, not a quote: check with an installer."
+                       ]
+                )
+    in
+    if List.isEmpty items then
+        div [ class "og-shop is-empty", testid "og-shop" ]
+            [ strong [] [ text ("🛒 " ++ tr shared "offgrid.shop.title" "My solar shopping list") ]
+            , p [ class "og-hint" ] [ text (tr shared "offgrid.shop.empty" "Put panels and batteries on the house (a milestone above, or the levels before) and your shopping list appears here.") ]
+            ]
+
+    else
+        div [ class "og-shop", testid "og-shop" ]
+            [ if gap == InverterMissing then
+                text ""
+
+              else
+                div [ class "og-shop-ready", testid "og-plan-ready" ]
+                    [ span [ class "og-shop-flag" ] [ text "🎉" ]
+                    , div []
+                        [ strong [] [ text (tr shared "offgrid.shop.ready" "Your plan is ready!") ]
+                        , p [ class "og-muted" ] [ text (tr shared "offgrid.shop.readyHint" "Take this list to an installer, or shop around: prices change every week.") ]
+                        ]
+                    ]
+            , h4 [] [ text ("🛒 " ++ tr shared "offgrid.shop.title" "My solar shopping list") ]
+            , div [ class "og-shop-table" ]
+                (List.map
+                    (\it ->
+                        div [ class "og-shop-row", testid "og-shop-item" ]
+                            [ span [ class "og-shop-qty" ] [ text (String.fromInt it.qty ++ " ×") ]
+                            , span [ class "og-shop-name" ]
+                                [ text it.name
+                                , if it.url /= "" then
+                                    a [ href it.url, HA.target "_blank", HA.rel (linkRel it.store), class "og-shop-link", testid "og-shop-link" ] [ text (it.store ++ " ↗") ]
+
+                                  else
+                                    text ""
+                                , case it.warranty of
+                                    Just ( y, perf ) ->
+                                        warrantyTag shared y perf
+
+                                    Nothing ->
+                                        text ""
+                                ]
+                            , span [ class "og-shop-unit og-muted" ] [ text (money shared model it.unit) ]
+                            , strong [ class "og-shop-sub" ] [ text (money shared model (toFloat it.qty * it.unit)) ]
+                            ]
+                    )
+                    items
+                    ++ (case gap of
+                            InverterOwned name ->
+                                [ div [ class "og-shop-row is-owned", testid "og-shop-inverter-owned" ]
+                                    [ span [ class "og-shop-qty" ] [ text "✓" ]
+                                    , span [ class "og-shop-name" ]
+                                        [ text (trv shared "offgrid.shop.invOwned" "Inverter: {name}, the one you already have (not in the cost)" [ ( "name", name ) ])
+                                        , text " "
+                                        , button [ class "og-link", onClick (GoLevel 7), testid "og-shop-inverter-change" ] [ text (tr shared "offgrid.shop.invChange" "Change") ]
+                                        ]
+                                    , span [] []
+                                    , strong [ class "og-shop-sub og-muted" ] [ text (money shared model 0) ]
+                                    ]
+                                ]
+
+                            InverterMissing ->
+                                [ div [ class "og-shop-row is-missing", testid "og-shop-inverter-missing" ]
+                                    [ span [ class "og-shop-qty" ] [ text "⚠️" ]
+                                    , span [ class "og-shop-name" ]
+                                        [ text (tr shared "offgrid.shop.invMissing" "No inverter yet: pick one on step 3.2 Inverter")
+                                        , text " "
+                                        , button [ class "og-btn og-btn-primary og-btn-sm", onClick (GoLevel 7), testid "og-shop-inverter-pick" ] [ text (tr shared "offgrid.shop.invPick" "Pick the inverter") ]
+                                        ]
+                                    , span [] []
+                                    , span [] []
+                                    ]
+                                ]
+
+                            InverterListed ->
+                                []
+                       )
+                    ++ [ div [ class "og-shop-row is-extra", testid "og-shop-extras" ]
+                            [ span [ class "og-shop-qty" ] []
+                            , span [ class "og-shop-name" ] [ text (trv shared "offgrid.shop.extras" "Installation & extras ({pct}%)" [ ( "pct", fmtNum shared 0 extrasPct ) ]) ]
+                            , span [] []
+                            , strong [ class "og-shop-sub" ] [ text (money shared model extras) ]
+                            ]
+                       , div [ class "og-shop-row is-total", testid "og-shop-total", HA.attribute "data-total" (String.fromInt (round total)) ]
+                            [ span [ class "og-shop-qty" ] []
+                            , strong [ class "og-shop-name" ] [ text (tr shared "offgrid.shop.total" "Total") ]
+                            , span [] []
+                            , strong [ class "og-shop-sub" ] [ text (money shared model total) ]
+                            ]
+                       ]
+                )
+            , p [ class "og-shop-summary", testid "og-shop-summary" ] [ text summary ]
+            , div [ class "og-shop-actions" ]
+                [ button [ class "og-btn og-btn-primary", onClick (CopyList listText), testid "og-shop-copy" ]
+                    [ text
+                        (if model.copied then
+                            "✓ " ++ tr shared "offgrid.shop.copied" "Copied"
+
+                         else
+                            "📋 " ++ tr shared "offgrid.shop.copy" "Copy the list"
+                        )
+                    ]
+                , button [ class "og-btn", onClick PrintList, testid "og-shop-print" ] [ text ("🖨️ " ++ tr shared "offgrid.shop.print" "Print / PDF") ]
+                , a [ class "og-btn", href ("https://wa.me/?text=" ++ Url.percentEncode listText), HA.target "_blank", HA.rel "noopener", testid "og-shop-whatsapp" ] [ text ("💬 " ++ tr shared "offgrid.shop.whatsapp" "Send by WhatsApp") ]
+                ]
+            ]
 
 
 {-| Cheaper ways in, next to the journey: a 24 V kit (the cheapest 24 V
@@ -3726,7 +4812,7 @@ startSmall shared model budget steps monthsN payback =
             Maybe.map2 Tuple.pair (smallKitFor model) (pick model.kitCombos)
 
         byPrice =
-            List.sortBy (Tuple.first >> .price) model.stationCombos
+            List.sortBy (Tuple.first >> (\st -> Catalog.warrantyRank st.price st.warrantyYears)) model.stationCombos
 
         station =
             case
@@ -3762,14 +4848,22 @@ startSmall shared model budget steps monthsN payback =
             ]
     in
     div [ classList [ ( "og-small", True ), ( "is-short", short ) ], testid "og-start-small", HA.attribute "data-short" (if short then "1" else "0") ]
-        [ strong [ class "og-small-title" ] [ text ("🌱 " ++ tr shared "offgrid.small.title" "Start small") ]
+        [ strong [ class "og-small-title" ]
+            [ text
+                (if short then
+                    "🌱 " ++ tr shared "offgrid.small.title" "Start small"
+
+                 else
+                    "🔀 " ++ tr shared "offgrid.small.otherTitle" "Other ways to spend the same"
+                )
+            ]
         , p [ class "og-hint" ]
             [ text
                 (if short then
                     tr shared "offgrid.small.short" "Your budget does not reach the first step yet. Two cheaper ways to start:"
 
                  else
-                    tr shared "offgrid.small.alt" "Or start smaller, with fewer parts:"
+                    tr shared "offgrid.small.alt" "The same budget with fewer parts:"
                 )
             ]
         , div [ class "og-small-grid" ]
@@ -4081,7 +5175,30 @@ meter shared model result =
 
           else
             text ""
+        , overBudget shared model
         ]
+
+
+{-| When the plan on the house costs more than the budget, say so (the meter,
+level 9).
+-}
+overBudget : Shared -> Model -> Html Msg
+overBudget shared model =
+    case numMaybe "budget" model of
+        Just b ->
+            let
+                c =
+                    planCost model
+            in
+            if b > 0 && c > b + 0.5 then
+                p [ class "og-over", testid "og-over-budget" ]
+                    [ text (trv shared "offgrid.overBudget" "Your plan: {cost}, {over} over your budget." [ ( "cost", money shared model c ), ( "over", money shared model (c - b) ) ]) ]
+
+            else
+                text ""
+
+        Nothing ->
+            text ""
 
 
 badges : Shared -> Model -> Sim.Result -> Html Msg
@@ -4105,6 +5222,12 @@ badges shared model result =
                   else
                     Nothing
                 ]
+                ++ (if model.unlocked >= 9 && hasPlan model then
+                        [ ( "🏁", tr shared "offgrid.badge.ready" "Plan ready" ) ]
+
+                    else
+                        []
+                   )
                 ++ (List.filter (\m -> result.offGridPct >= toFloat m - 0.5 && result.useKwh > 0) [ 25, 50, 75, 90, 100 ]
                         |> List.map (\m -> ( "🏅", String.fromInt m ++ "% " ++ tr shared "offgrid.badge.offgrid" "off-grid" ))
                    )
@@ -4114,3 +5237,16 @@ badges shared model result =
 
     else
         div [ class "og-badges", testid "og-badges" ] (List.map (\( i, t ) -> span [ class "og-badge" ] [ text (i ++ " " ++ t) ]) list)
+
+
+resetControl : Shared -> Model -> Html Msg
+resetControl shared model =
+    if model.confirmReset then
+        div [ class "og-reset-confirm", testid "og-reset-confirm" ]
+            [ span [] [ text (tr shared "offgrid.reset.ask" "Delete this plan and start over?") ]
+            , button [ class "og-btn og-btn-danger og-btn-sm", onClick Reset, testid "og-reset-yes" ] [ text (tr shared "offgrid.reset.yes" "Yes, delete") ]
+            , button [ class "og-btn og-btn-ghost og-btn-sm", onClick (AskReset False), testid "og-reset-no" ] [ text (tr shared "offgrid.reset.no" "Cancel") ]
+            ]
+
+    else
+        button [ class "og-btn og-btn-ghost", onClick (AskReset True), testid "og-reset" ] [ text (tr shared "offgrid.reset" "Start over") ]

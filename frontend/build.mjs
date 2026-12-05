@@ -98,3 +98,50 @@ const page = (title, kind) => `<!DOCTYPE html>
 writeFileSync(join(out, 'index.html'), page('NunSolar - Solar Dashboard', 'app'));
 writeFileSync(join(out, 'tv.html'), page('NunSolar TV', 'tv'));
 console.log(`frontend built (${dev ? 'dev' : 'optimized'}) → ${out}/`);
+
+// ── The public Off-grid Start page: dist-offgrid/ ───────────────────────
+// A static folder that works from any path (GitHub Pages serves it under
+// /<repo>/): every URL is relative, and js/standalone/local-api.js answers the
+// page's /api calls in the browser (plan in localStorage, weather from Open-Meteo).
+{
+  const sa = 'dist-offgrid';
+  rmSync(sa, { recursive: true, force: true });
+  mkdirSync(join(sa, 'assets'), { recursive: true });
+  const elmOut = join(sa, 'assets/offgrid-elm.js');
+  execFileSync(elm, ['make', 'src/OffGridMain.elm', ...(dev ? [] : ['--optimize']), '--output', elmOut], { stdio: 'inherit' });
+  let code = readFileSync(elmOut, 'utf8');
+  if (!dev) code = (await esbuild.transform(code, { minify: true, target: 'chrome90' })).code;
+  // the page's own pictures ("/assets/brands/…") live next to it here
+  writeFileSync(elmOut, code.replace(/(["'`])\/assets\//g, '$1assets/'));
+  await esbuild.build({
+    entryPoints: ['js/standalone/main.js'],
+    bundle: true,
+    minify: !dev,
+    format: 'iife',
+    target: ['chrome90'],
+    outfile: join(sa, 'assets/main.js'),
+  });
+  for (const f of ['app.css', 'house3d.js', 'billreader.js', 'ocr', 'brands']) {
+    cpSync(join(out, 'assets', f), join(sa, 'assets', f), { recursive: true });
+  }
+  writeFileSync(join(sa, '.nojekyll'), '');
+  writeFileSync(join(sa, 'index.html'), `<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="nunsolar-build" content="${build}" />
+    <meta name="description" content="Das suas contas de luz ao seu sistema solar off-grid: painéis, baterias e inversor com preços reais. From your electricity bills to your own off-grid solar system." />
+    <title>Comece off-grid · NunSolar</title>
+    <link rel="stylesheet" href="assets/app.css?v=${build}" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>window.NUNSOLAR_PAGE = 'offgrid'; window.NUNSOLAR_ASSETS = 'assets/';</script>
+    <script src="assets/offgrid-elm.js?v=${build}"></script>
+    <script src="assets/main.js?v=${build}"></script>
+  </body>
+</html>
+`);
+  console.log(`Off-grid Start page built → ${sa}/`);
+}

@@ -115,6 +115,7 @@ shared m =
     , theme = m.theme
     , url = m.url
     , storage = Dict.toList m.storage
+    , standalone = False
     }
 
 
@@ -208,6 +209,7 @@ shared0 flags i18n url =
     , theme = "dark"
     , url = url
     , storage = Dict.toList flags.storage
+    , standalone = False
     }
 
 

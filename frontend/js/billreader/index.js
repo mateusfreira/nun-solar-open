@@ -15,7 +15,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createWorker } from 'tesseract.js';
 import { parseBill } from './parse.js';
 
-const OCR = '/assets/ocr/';
+const OCR = new URL('ocr/', new URL(window.NUNSOLAR_ASSETS || '/assets/', location.href)).href;
 pdfjs.GlobalWorkerOptions.workerSrc = `${OCR}pdf.worker.js`;
 
 /** Words with boxes → rows, top to bottom, each left to right. */

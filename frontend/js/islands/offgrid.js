@@ -21,7 +21,7 @@ function loadHouse3D() {
     loading = new Promise((resolve, reject) => {
       const s = document.createElement('script');
       const v = document.querySelector('meta[name="nunsolar-build"]')?.content;
-      s.src = `/assets/house3d.js${v ? `?v=${v}` : ''}`;
+      s.src = `${window.NUNSOLAR_ASSETS || '/assets/'}house3d.js${v ? `?v=${v}` : ''}`;
       s.async = true;
       s.onload = () => (window.OgHouse3D ? resolve(window.OgHouse3D) : reject(new Error('house3d did not load')));
       s.onerror = () => { loading = null; reject(new Error('house3d did not load')); };
@@ -121,7 +121,7 @@ function loadBillReader() {
     readerLoading = new Promise((resolve, reject) => {
       const s = document.createElement('script');
       const v = document.querySelector('meta[name="nunsolar-build"]')?.content;
-      s.src = `/assets/billreader.js${v ? `?v=${v}` : ''}`;
+      s.src = `${window.NUNSOLAR_ASSETS || '/assets/'}billreader.js${v ? `?v=${v}` : ''}`;
       s.async = true;
       s.onload = () => (window.OgBillReader ? resolve(window.OgBillReader) : reject(new Error('billreader did not load')));
       s.onerror = () => { readerLoading = null; reject(new Error('billreader did not load')); };
@@ -144,6 +144,25 @@ export default function register(on, emit) {
       const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       window.scrollTo({ top: Math.max(0, window.scrollY + y - 12), behavior: reduce ? 'auto' : 'smooth' });
     });
+  });
+  // The shopping list: copy it (Elm shows "Copied"), or print just the list.
+  on('offgrid.copy', async ({ text }) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_) {
+      const t = document.createElement('textarea');
+      t.value = text;
+      document.body.appendChild(t);
+      t.select();
+      try { document.execCommand('copy'); } catch (_) { /* nothing more to try */ }
+      t.remove();
+    }
+  });
+  on('offgrid.print', () => {
+    document.body.classList.add('og-printing');
+    const done = () => { document.body.classList.remove('og-printing'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    window.print();
   });
   on('offgrid.readBill', async ({ id, name, mime, url }) => {
     const progress = (p) => emit({ kind: 'offgrid.billProgress', id, stage: p.stage, pct: p.pct || 0 });

@@ -276,12 +276,32 @@ suite =
                         |> List.map .batteries
                         |> Expect.equal [ 4, 8 ]
             ]
+        , describe "warranty"
+            [ test "every catalog item states its warranty in years (0 = not stated, never negative)" <|
+                \_ ->
+                    (List.map .warrantyYears Catalog.panels
+                        ++ List.map .perfWarrantyYears Catalog.panels
+                        ++ List.map .warrantyYears Catalog.batteries
+                        ++ List.map .warrantyYears Catalog.inverters
+                        ++ List.map .warrantyYears Catalog.powerStations
+                        ++ List.map .warrantyYears Catalog.stationPacks
+                    )
+                        |> List.all (\y -> y >= 0 && y <= 40)
+                        |> Expect.equal True
+            , test "cost per year of warranty: a longer warranty wins at a similar price; unknown or under a year counts as 1" <|
+                \_ ->
+                    ( Catalog.warrantyRank 6000 10 < Catalog.warrantyRank 5900 5
+                    , Catalog.warrantyRank 2000 0 == Catalog.warrantyRank 2000 0.25
+                    , Catalog.warrantyRank 2000 0 == 2000
+                    )
+                        |> Expect.equal ( True, True, True )
+            ]
         , describe "start small"
-            [ test "the 24 V kit is the cheapest 24 V inverter and battery" <|
+            [ test "the 24 V kit: within 1.5 × the cheapest 24 V inverter / battery, the lowest price per year of warranty" <|
                 \_ ->
                     Catalog.smallKit
                         |> Maybe.map (\( i, b ) -> ( i.id, b.id, ( i.batteryVolts, b.volts ) ))
-                        |> Expect.equal (Just ( "anenji-3k-24-lv", "alfx-24-100", ( 24, 24 ) ))
+                        |> Expect.equal (Just ( "luxpower-geta-3600", "moura-24-100", ( 24, 24 ) ))
             , test "the 24 V inverters are in the catalog, 1 unit each (parallel not verified)" <|
                 \_ ->
                     [ "felicity-4024", "srne-2430" ]
