@@ -217,6 +217,13 @@ async fn main() -> Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("LOG_LEVEL").unwrap_or_else(|_| "info".into()))
         .init();
     let cfg = Config::load()?;
+    let defaults = cfg.default_nundb_secrets();
+    if !defaults.is_empty() {
+        tracing::warn!(
+            "NunDB is using the published default secrets for {}. Anyone who can reach the NunDB port can log in: set them in .env or nunsolar.toml before exposing NunSolar beyond your home network.",
+            defaults.join(", ")
+        );
+    }
     let store =
         open_store(&cfg.server.db_path, cfg.demo.enabled).with_context(|| format!("opening {}", cfg.server.db_path.display()))?;
 
