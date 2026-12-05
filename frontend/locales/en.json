@@ -907,10 +907,10 @@
   "offgrid.warranty.year1": "1 year warranty",
   "offgrid.warranty.months": "{n} months warranty",
   "offgrid.warranty.month1": "1 month warranty",
-  "offgrid.warranty.unknown": "Warranty not stated",
+  "offgrid.warranty.unknown": "No warranty stated in the listing",
   "offgrid.warranty.panel": "{p} yrs product · {q} yrs power",
   "offgrid.warranty.best": "best value with warranty",
-  "offgrid.warranty.hint": "Longer warranty first: the cards are sorted by the price per W, kW or kWh for each year of warranty (not stated or under a year counts as 1 year), the ones that fit first.",
+  "offgrid.warranty.hint": "Longer warranty first: the cards are sorted by the price per W, kW or kWh for each year of warranty (under a year counts as 1 year), the ones that fit first. A warranty not stated in the listing goes to the end. Batteries at your inverter's own voltage come before several in series.",
   "offgrid.pick.range": "seen at {r}",
   "offgrid.pick.perKwh": "{v} per kWh",
   "offgrid.pick.perKw": "{v} per kW",
@@ -1040,5 +1040,6 @@
   "offgrid.budget.cheapest": "The cheapest that suits your house costs {cost}: {more} more.",
   "offgrid.budget.raise": "Make my budget {cost}",
   "offgrid.fork": "Fork it",
-  "offgrid.forkHint": "The planner is open source: copy it to your GitHub and make it yours"
+  "offgrid.forkHint": "The planner is open source: copy it to your GitHub and make it yours",
+  "offgrid.batteries.seriesNote": "Prefer a {iv} V battery: in series needs identical batteries and a compatible BMS."
 }

@@ -907,10 +907,10 @@
   "offgrid.warranty.year1": "Garantia de 1 ano",
   "offgrid.warranty.months": "Garantia de {n} meses",
   "offgrid.warranty.month1": "Garantia de 1 mês",
-  "offgrid.warranty.unknown": "Garantia não informada",
+  "offgrid.warranty.unknown": "Garantia não informada no anúncio",
   "offgrid.warranty.panel": "Garantia {p} anos · {q} anos de potência",
   "offgrid.warranty.best": "melhor custo com garantia",
-  "offgrid.warranty.hint": "Garantia maior primeiro: os cards são ordenados pelo preço por W, kW ou kWh para cada ano de garantia (não informada ou menor que 1 ano conta como 1 ano), os compatíveis primeiro.",
+  "offgrid.warranty.hint": "Garantia maior primeiro: os cards são ordenados pelo preço por W, kW ou kWh para cada ano de garantia (menos de 1 ano conta como 1 ano), os compatíveis primeiro. Garantia não informada no anúncio vai para o fim da lista. Baterias na voltagem do seu inversor vêm antes de várias em série.",
   "offgrid.pick.range": "visto entre {r}",
   "offgrid.pick.perKwh": "{v} por kWh",
   "offgrid.pick.perKw": "{v} por kW",
@@ -1040,5 +1040,6 @@
   "offgrid.budget.cheapest": "O mais barato que serve na sua casa custa {cost}: faltam {more}.",
   "offgrid.budget.raise": "Mudar meu orçamento para {cost}",
   "offgrid.fork": "Fazer fork",
-  "offgrid.forkHint": "O planejador é código aberto: copie para o seu GitHub e adapte do seu jeito"
+  "offgrid.forkHint": "O planejador é código aberto: copie para o seu GitHub e adapte do seu jeito",
+  "offgrid.batteries.seriesNote": "Prefira uma bateria de {iv} V: em série precisa de baterias iguais e BMS compatível."
 }

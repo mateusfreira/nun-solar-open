@@ -297,11 +297,18 @@ suite =
                         |> Expect.equal ( True, True, True )
             ]
         , describe "start small"
-            [ test "the 24 V kit: within 1.5 × the cheapest 24 V inverter / battery, the lowest price per year of warranty" <|
+            [ test "the 24 V kit: within 1.5 × the cheapest 24 V inverter / battery, a stated warranty first, then the lowest price per year of it" <|
                 \_ ->
                     Catalog.smallKit
                         |> Maybe.map (\( i, b ) -> ( i.id, b.id, ( i.batteryVolts, b.volts ) ))
-                        |> Expect.equal (Just ( "luxpower-geta-3600", "moura-24-100", ( 24, 24 ) ))
+                        |> Expect.equal (Just ( "srne-2430", "moura-24-100", ( 24, 24 ) ))
+            , test "a warranty not stated in the listing ranks after any stated one, even a cheaper item" <|
+                \_ ->
+                    ( Catalog.rankKey 1000 0 > Catalog.rankKey 5000 0.25
+                    , Catalog.rankKey 1000 2 < Catalog.rankKey 1000 0
+                    , Catalog.rankKey 1000 5 < Catalog.rankKey 3000 5
+                    )
+                        |> Expect.equal ( True, True, True )
             , test "the 24 V inverters are in the catalog, 1 unit each (parallel not verified)" <|
                 \_ ->
                     [ "felicity-4024", "srne-2430" ]

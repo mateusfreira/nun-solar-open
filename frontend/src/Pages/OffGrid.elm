@@ -551,7 +551,7 @@ fitBattery model =
                 model
 
             else
-                case Catalog.batteries |> List.filter (\b -> batteryFit model b == Just 1) |> List.sortBy (\b -> Catalog.warrantyRank b.price b.warrantyYears) |> List.head of
+                case Catalog.batteries |> List.filter (\b -> batteryFit model b /= Nothing) |> batteriesByPreference model |> List.head of
                     Just b ->
                         withBattery b.id model
 
@@ -650,7 +650,7 @@ fitInverter model =
             else
                 let
                     ok =
-                        List.filter (\i -> acFits model i.ac) Catalog.inverters |> List.sortBy (\i -> Catalog.warrantyRank i.price i.warrantyYears)
+                        List.filter (\i -> acFits model i.ac) Catalog.inverters |> List.sortBy (\i -> Catalog.rankKey i.price i.warrantyYears)
 
                     sameVolts =
                         List.filter (\i -> i.batteryVolts == im.batteryVolts) ok
@@ -3401,6 +3401,8 @@ batteryCard shared model bm =
         , HA.attribute "data-per-unit" (String.fromFloat (bm.price / max 0.1 bm.kwh))
         , HA.attribute "data-bank-price" (String.fromFloat (bankPrice model bm))
         , HA.attribute "data-rank" (String.fromFloat (Catalog.warrantyRank (bankPrice model bm) bm.warrantyYears))
+        , HA.attribute "data-known" (if bm.warrantyYears > 0 then "1" else "0")
+        , HA.attribute "data-series" (if needsSeries model bm then "1" else "0")
         ]
         [ button [ class "og-pick-main", onClick (PickBattery bm.id), type_ "button", disabled (fit == Nothing) ]
             [ case ( station, fit ) of
@@ -3412,7 +3414,14 @@ batteryCard shared model bm =
 
                 ( Nothing, Just n ) ->
                     if n > 1 then
-                        span [ class "og-pick-tag", testid "og-battery-series" ] [ text (trv shared "offgrid.batteries.series" "{n} in series for {iv} V: {total}" [ ( "n", String.fromInt n ), ( "iv", String.fromFloat invVolts ), ( "total", money shared model (bankPrice model bm) ) ]) ]
+                        span []
+                            [ span [ class "og-pick-tag", testid "og-battery-series" ] [ text (trv shared "offgrid.batteries.series" "{n} in series for {iv} V: {total}" [ ( "n", String.fromInt n ), ( "iv", String.fromFloat invVolts ), ( "total", money shared model (bankPrice model bm) ) ]) ]
+                            , if bm.seriesOk then
+                                text ""
+
+                              else
+                                span [ class "og-muted og-series-note", testid "og-battery-series-note" ] [ text (trv shared "offgrid.batteries.seriesNote" "Prefer a {iv} V battery: in series needs identical batteries and a compatible BMS." [ ( "iv", String.fromFloat invVolts ) ]) ]
+                            ]
 
                     else
                         text ""
@@ -3422,7 +3431,7 @@ batteryCard shared model bm =
             , span [ class "og-muted" ] [ text (trv shared "offgrid.pick.range" "seen at {r}" [ ( "r", bm.priceRange ) ]) ]
             , span [ class "og-muted" ] [ text (trv shared "offgrid.pick.perKwh" "{v} per kWh" [ ( "v", money shared model (bm.price / bm.kwh) ) ]) ]
             , warrantyTag shared bm.warrantyYears 0
-            , bestValueBadge shared (bestValueId (batteryFits model) (bankPrice model) .warrantyYears .id Catalog.batteries == Just bm.id)
+            , bestValueBadge shared ((batteryOrder model |> List.filter (batteryFits model) |> List.head |> Maybe.map .id) == Just bm.id)
             ]
         , a [ class "og-pick-link", href (Catalog.mlLink bm.url), HA.target "_blank", HA.rel (linkRel bm.store), testid "og-pick-link" ] [ text (bm.store ++ " ↗") ]
         , alsoAt shared model bm.id
@@ -3488,7 +3497,7 @@ cheapestFirst fits perUnit years items =
             List.partition fits items
 
         rank x =
-            Catalog.warrantyRank (perUnit x) (years x)
+            Catalog.rankKey (perUnit x) (years x)
     in
     List.sortBy rank ok ++ List.sortBy rank off
 
@@ -3512,6 +3521,40 @@ panelValueId =
 panelPerUnit : Catalog.PanelModel -> Float
 panelPerUnit pm =
     pm.price / max 1 pm.watts
+
+
+{-| Whether a battery needs others in series to reach the inverter's voltage
+(2 × 24 V for 48 V), and its maker does not recommend that setup.
+-}
+needsSeries : Model -> Catalog.BatteryModel -> Bool
+needsSeries model bm =
+    Maybe.withDefault 1 (batteryFit model bm) > 1 && not bm.seriesOk
+
+
+{-| The batteries' preference: one battery at the inverter's own voltage before
+several in series, then a stated warranty before none, then the bank's price per
+year of warranty.
+-}
+batteriesByPreference : Model -> List Catalog.BatteryModel -> List Catalog.BatteryModel
+batteriesByPreference model =
+    List.sortBy
+        (\bm ->
+            let
+                ( unknown, rank ) =
+                    Catalog.rankKey (bankPrice model bm) bm.warrantyYears
+            in
+            ( if needsSeries model bm then 1 else 0, unknown, rank )
+        )
+
+
+{-| The battery cards: the ones that fit, by preference, then the rest. -}
+batteryOrder : Model -> List Catalog.BatteryModel
+batteryOrder model =
+    let
+        ( ok, off ) =
+            List.partition (batteryFits model) Catalog.batteries
+    in
+    batteriesByPreference model ok ++ batteriesByPreference model off
 
 
 batteryFits : Model -> Catalog.BatteryModel -> Bool
@@ -3558,7 +3601,7 @@ warrantyTag shared years perfYears =
 
         label =
             if years <= 0 then
-                tr shared "offgrid.warranty.unknown" "Warranty not stated"
+                tr shared "offgrid.warranty.unknown" "No warranty stated in the listing"
 
             else if perfYears > 0 && years >= 1 then
                 trv shared "offgrid.warranty.panel" "{p} yrs product · {q} yrs power" [ ( "p", num_ years ), ( "q", num_ perfYears ) ]
@@ -3695,7 +3738,7 @@ shopTips shared model extra =
             { id = "og-warranty-tip"
             , wrapId = "og-warranty-hint"
             , title = "🛡️ " ++ tr shared "offgrid.warranty.tipTitle" "Longer warranty first"
-            , body = [ p [] [ text (tr shared "offgrid.warranty.hint" "Longer warranty first: the cards are sorted by the price per W, kW or kWh for each year of warranty (not stated or under a year counts as 1 year), the ones that fit first.") ] ]
+            , body = [ p [] [ text (tr shared "offgrid.warranty.hint" "Longer warranty first: the cards are sorted by the price per W, kW or kWh for each year of warranty (under a year counts as 1 year), the ones that fit first. A warranty not stated in the listing goes to the end. Batteries at your inverter's own voltage come before several in series.") ] ]
             }
         , storesTip shared model extra
         ]
@@ -3968,7 +4011,7 @@ batteriesLevel shared model result =
       else
         topCounter shared 0 "og-battery-top" model.batteries Batteries (tr shared "offgrid.batteries.count" "batteries") (Just ( sizes.night, "og-battery-top-suggest" ))
     , div [ class "og-picks", testid "og-battery-picks" ]
-        (List.map (batteryCard shared model) (cheapestFirst (batteryFits model) (bankPrice model) .warrantyYears Catalog.batteries)
+        (List.map (batteryCard shared model) (batteryOrder model)
             ++ (if stationOf model == Nothing then
                     [ customCard shared (raw "batModel" model == "custom") (PickBattery "custom") "og-battery-pick-custom" ]
 
@@ -4360,7 +4403,7 @@ inverterCard shared model im =
             else
                 im.url
     in
-    div [ classList [ ( "og-pick", True ), ( "is-on", on ), ( "is-off", not (invFits model im) ) ], testid ("og-inverter-pick-" ++ im.id), HA.attribute "data-fits" (if invFits model im then "1" else "0"), HA.attribute "data-split" (if pairsSplit model im then String.fromInt im.splitMin else "0"), HA.attribute "data-per-unit" (String.fromFloat (im.price / max 0.1 im.kw)), HA.attribute "data-rank" (String.fromFloat (Catalog.warrantyRank (inverterPerUnit im) im.warrantyYears)) ]
+    div [ classList [ ( "og-pick", True ), ( "is-on", on ), ( "is-off", not (invFits model im) ) ], testid ("og-inverter-pick-" ++ im.id), HA.attribute "data-fits" (if invFits model im then "1" else "0"), HA.attribute "data-split" (if pairsSplit model im then String.fromInt im.splitMin else "0"), HA.attribute "data-per-unit" (String.fromFloat (im.price / max 0.1 im.kw)), HA.attribute "data-rank" (String.fromFloat (Catalog.warrantyRank (inverterPerUnit im) im.warrantyYears)), HA.attribute "data-known" (if im.warrantyYears > 0 then "1" else "0") ]
         [ button [ class "og-pick-main", onClick (PickInverter im.id), type_ "button", disabled (not (invFits model im)) ]
             [ outletTag shared model im.ac
             , if im.id == "felicity-5048" then
@@ -4925,7 +4968,7 @@ startSmall shared model budget steps monthsN payback =
             Maybe.map2 Tuple.pair (smallKitFor model) (pick model.kitCombos)
 
         byPrice =
-            List.sortBy (Tuple.first >> (\st -> Catalog.warrantyRank st.price st.warrantyYears)) model.stationCombos
+            List.sortBy (Tuple.first >> (\st -> Catalog.rankKey st.price st.warrantyYears)) model.stationCombos
 
         station =
             case

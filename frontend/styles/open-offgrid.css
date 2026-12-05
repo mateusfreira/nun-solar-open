@@ -554,3 +554,4 @@ og-house-3d canvas { outline: none; }
 .og-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .og-issues-link { text-decoration: none; white-space: nowrap; }
 .og-too-small-box { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.og-series-note { display: block; font-size: 11px; margin-top: 4px; }
