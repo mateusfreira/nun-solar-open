@@ -10,6 +10,8 @@
 // Elm's Http uses XMLHttpRequest, so /api/* requests are answered by a small
 // stand-in; every other request goes to the network as usual.
 
+import { planSaved } from './analytics.js';
+
 const PLAN_KEY = 'nunsolar-offgrid-plan';
 const CLIMATE_KEY = 'nunsolar-offgrid-climate:';
 const MAX_MONTHS = 36;
@@ -202,6 +204,7 @@ function putPlan(body) {
   const plan = v && v.plan !== undefined ? v.plan : v;
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) throw new HttpError(400, 'The plan must be an object');
   store.set(PLAN_KEY, JSON.stringify(plan));
+  planSaved(plan);
   return { ok: true };
 }
 

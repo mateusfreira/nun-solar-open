@@ -124,6 +124,15 @@ console.log(`frontend built (${dev ? 'dev' : 'optimized'}) → ${out}/`);
   for (const f of ['app.css', 'house3d.js', 'billreader.js', 'ocr', 'brands']) {
     cpSync(join(out, 'assets', f), join(sa, 'assets', f), { recursive: true });
   }
+  // Visit counter (js/standalone/analytics.js): The Freira's NunDB, with a public
+  // increment-only token. A fork sets OFFGRID_ANALYTICS=off, or its own JSON config.
+  const analyticsEnv = process.env.OFFGRID_ANALYTICS;
+  const analytics = analyticsEnv === 'off' ? null : analyticsEnv ? JSON.parse(analyticsEnv) : {
+    url: 'wss://ws-staging.nundb.org',
+    db: 'nunsolar-site-analytics',
+    user: 'site',
+    token: 'site-928a8841d72d4d9ab4822ae6',
+  };
   writeFileSync(join(sa, '.nojekyll'), '');
   writeFileSync(join(sa, 'index.html'), `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -137,7 +146,7 @@ console.log(`frontend built (${dev ? 'dev' : 'optimized'}) → ${out}/`);
   </head>
   <body>
     <div id="root"></div>
-    <script>window.NUNSOLAR_PAGE = 'offgrid'; window.NUNSOLAR_ASSETS = 'assets/';</script>
+    <script>window.NUNSOLAR_PAGE = 'offgrid'; window.NUNSOLAR_ASSETS = 'assets/';${analytics ? ` window.NUNSOLAR_ANALYTICS = ${JSON.stringify(analytics)};` : ''}</script>
     <script src="assets/offgrid-elm.js?v=${build}"></script>
     <script src="assets/main.js?v=${build}"></script>
   </body>
