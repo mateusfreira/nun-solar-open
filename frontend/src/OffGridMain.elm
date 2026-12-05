@@ -50,8 +50,9 @@ init raw =
         storage =
             field "storage" (D.dict D.string) Dict.empty raw
 
+        -- The public page is for Brazil: Portuguese unless the visitor picked EN.
         i18n =
-            I18n.init (Dict.get "nunsolar-locale" storage) (field "navigatorLang" D.string "" raw) (field "locales" I18n.decoder ( Dict.empty, Dict.empty ) raw)
+            I18n.init (Dict.get "nunsolar-locale" storage) "pt-BR" (field "locales" I18n.decoder ( Dict.empty, Dict.empty ) raw)
 
         url =
             field "href" D.string "" raw
