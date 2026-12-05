@@ -108,7 +108,7 @@ type alias Model =
     , savedJson : String
     , journeyKey : String
     , combos : List Sim.Combo
-    , invCombos : List Sim.Combo -- inverter + batteries, for the budget level when a station is picked
+    , invCombos : List Sim.Combo -- inverter + batteries with the automatic unit count (what "Use this" on the budget level buys), when the plan differs: a station or a unit count picked by hand
     , kitCombos : List Sim.Combo -- level 7 "start small": the 24 V kit
     , stationCombos : List ( Catalog.PowerStation, List Sim.Combo )
     , copied : Bool -- the shopping list was just copied
@@ -1318,13 +1318,13 @@ ensureJourney model =
                 | journeyKey = key
                 , combos = Sim.combos cfg (planPanel model) (planBattery model) (inverters model) peak bills weather (limFor model)
                 , invCombos =
-                    if stationOf model == Nothing then
+                    if budgetUsesPlan model then
                         []
 
                     else
                         let
                             m =
-                                setForm "sysKind" "inverter" model
+                                model |> setForm "sysKind" "inverter" |> setForm "invUnits" ""
                         in
                         Sim.combos cfg (planPanel m) (planBattery m) (inverters m) peak bills weather (limFor m)
                 , kitCombos =
@@ -3689,63 +3689,96 @@ and 9 both answer with it, so they never disagree.
 budgetOptions : Shared -> Model -> ( List BudgetOption, Maybe String )
 budgetOptions shared model =
     let
-        budget =
-            numMaybe "budget" model
-
-        planCombos =
-            if stationOf model == Nothing then
-                model.combos
-
-            else
-                model.invCombos
-
-        bestOf cs =
-            Maybe.andThen (\b -> Sim.withinBudget b cs) budget
-
-        planInv =
-            Catalog.inverterById (raw "invModel" model)
-
         options =
-            List.filterMap identity
-                [ bestOf planCombos
-                    |> Maybe.map
-                        (\c ->
-                            { key = "plan"
-                            , title = "🔌 " ++ tr shared "offgrid.budget.plan" "Inverter + batteries (installer)"
-                            , parts = trv shared "offgrid.budget.planParts" "{inv} + {b} × {bat} + {p} panels" [ ( "inv", Maybe.map (.name >> invLabel shared model) planInv |> Maybe.withDefault "?" ), ( "b", String.fromInt c.batteries ), ( "bat", Maybe.map .name (Catalog.batteryById (raw "batModel" model)) |> Maybe.withDefault (fmtNum shared 1 (num "batKwh" model) ++ " kWh") ), ( "p", String.fromInt c.panels ) ]
-                            , combo = c
-                            , use = UsePlan c.panels c.batteries
-                            }
-                        )
-                , Maybe.map2 Tuple.pair (smallKitFor model) (bestOf model.kitCombos)
-                    |> Maybe.map
-                        (\( ( im, bm ), c ) ->
-                            { key = "kit"
-                            , title = "🔋 " ++ tr shared "offgrid.small.kit" "24 V kit (installer)"
-                            , parts = trv shared "offgrid.budget.planParts" "{inv} + {b} × {bat} + {p} panels" [ ( "inv", im.name ), ( "b", String.fromInt c.batteries ), ( "bat", bm.name ), ( "p", String.fromInt c.panels ) ]
-                            , combo = c
-                            , use = UseKit im.id bm.id c.panels c.batteries
-                            }
-                        )
-                , model.stationCombos
-                    |> List.filterMap (\( st, cs ) -> bestOf cs |> Maybe.map (Tuple.pair st))
-                    |> List.sortBy (\( _, c ) -> -(Sim.effectivePct c))
-                    |> List.head
-                    |> Maybe.map
-                        (\( st, c ) ->
-                            { key = "station"
-                            , title = "🔋 " ++ tr shared "offgrid.small.station" "Power station (plug & play)"
-                            , parts = trv shared "offgrid.budget.stationParts" "{name} + {p} panels" [ ( "name", st.name ), ( "p", String.fromInt c.panels ) ]
-                            , combo = c
-                            , use = UseStation st.id c.panels
-                            }
-                        )
-                ]
+            case numMaybe "budget" model of
+                Just b ->
+                    optionsBy shared model (Sim.withinBudget b)
+
+                Nothing ->
+                    []
 
         bestKey =
             options |> List.sortBy (\o -> ( -(Sim.effectivePct o.combo), o.combo.cost )) |> List.head |> Maybe.map .key
     in
     ( options, bestKey )
+
+
+{-| The budget level prices "inverter + batteries" the way its "Use this" button
+buys it: the automatic unit count (a split phase: the pair), not a count picked
+by hand on the inverter level, and an inverter even when a station is picked.
+-}
+budgetUsesPlan : Model -> Bool
+budgetUsesPlan model =
+    stationOf model == Nothing && raw "invUnits" model == ""
+
+
+{-| When the budget buys nothing yet: the cheapest way that suits the house, and
+what it costs. -}
+cheapestOption : Shared -> Model -> Maybe BudgetOption
+cheapestOption shared model =
+    optionsBy shared model (List.sortBy .cost >> List.head)
+        |> List.sortBy (\o -> o.combo.cost)
+        |> List.head
+
+
+{-| The three ways (inverter + batteries, the 24 V kit, a power station), each with
+the combination `pick` chooses from its list. -}
+optionsBy : Shared -> Model -> (List Sim.Combo -> Maybe Sim.Combo) -> List BudgetOption
+optionsBy shared model pick =
+    let
+        planCombos =
+            if budgetUsesPlan model then
+                model.combos
+
+            else
+                model.invCombos
+
+        planInv =
+            Catalog.inverterById (raw "invModel" model)
+
+        invName c =
+            case c.inverter of
+                Just i ->
+                    i.name
+
+                Nothing ->
+                    Maybe.map .name planInv |> Maybe.withDefault "?"
+    in
+    List.filterMap identity
+        [ pick planCombos
+            |> Maybe.map
+                (\c ->
+                    { key = "plan"
+                    , title = "🔌 " ++ tr shared "offgrid.budget.plan" "Inverter + batteries (installer)"
+                    , parts = trv shared "offgrid.budget.planParts" "{inv} + {b} × {bat} + {p} panels" [ ( "inv", invLabel shared model (invName c) ), ( "b", String.fromInt c.batteries ), ( "bat", Maybe.map .name (Catalog.batteryById (raw "batModel" model)) |> Maybe.withDefault (fmtNum shared 1 (num "batKwh" model) ++ " kWh") ), ( "p", String.fromInt c.panels ) ]
+                    , combo = c
+                    , use = UsePlan c.panels c.batteries
+                    }
+                )
+        , Maybe.map2 Tuple.pair (smallKitFor model) (pick model.kitCombos)
+            |> Maybe.map
+                (\( ( im, bm ), c ) ->
+                    { key = "kit"
+                    , title = "🔋 " ++ tr shared "offgrid.small.kit" "24 V kit (installer)"
+                    , parts = trv shared "offgrid.budget.planParts" "{inv} + {b} × {bat} + {p} panels" [ ( "inv", im.name ), ( "b", String.fromInt c.batteries ), ( "bat", bm.name ), ( "p", String.fromInt c.panels ) ]
+                    , combo = c
+                    , use = UseKit im.id bm.id c.panels c.batteries
+                    }
+                )
+        , model.stationCombos
+            |> List.filterMap (\( st, cs ) -> pick cs |> Maybe.map (Tuple.pair st))
+            |> List.sortBy (\( _, c ) -> ( -(Sim.effectivePct c), c.cost ))
+            |> List.head
+            |> Maybe.map
+                (\( st, c ) ->
+                    { key = "station"
+                    , title = "🔋 " ++ tr shared "offgrid.small.station" "Power station (plug & play)"
+                    , parts = trv shared "offgrid.budget.stationParts" "{name} + {p} panels" [ ( "name", st.name ), ( "p", String.fromInt c.panels ) ]
+                    , combo = c
+                    , use = UseStation st.id c.panels
+                    }
+                )
+        ]
 
 
 bestBudgetOption : Shared -> Model -> Maybe BudgetOption
@@ -3786,32 +3819,50 @@ budgetLevel shared model =
 
         Just b ->
             if List.isEmpty options then
-                p [ class "og-hint", testid "og-too-small" ] [ text (trv shared "offgrid.journey.tooSmall" "{budget} does not buy a first panel, battery and inverter yet." [ ( "budget", money shared model b ) ]) ]
+                div [ class "og-too-small-box", testid "og-too-small" ]
+                    (p [ class "og-hint" ] [ text (trv shared "offgrid.journey.tooSmall" "{budget} does not buy a first panel, battery and inverter yet." [ ( "budget", money shared model b ) ]) ]
+                        :: (case cheapestOption shared model of
+                                Just o ->
+                                    let
+                                        needed =
+                                            toFloat (ceiling (o.combo.cost / 500) * 500)
+                                    in
+                                    [ p [ class "og-hint", testid "og-cheapest-hint" ]
+                                        [ text (trv shared "offgrid.budget.cheapest" "The cheapest that suits your house costs {cost}: {more} more." [ ( "cost", money shared model o.combo.cost ), ( "more", money shared model (o.combo.cost - b) ) ]) ]
+                                    , div [ class "og-small-grid" ] [ budgetCard shared model Nothing o ]
+                                    , button [ class "og-btn og-btn-sm", onClick (SetField "budget" (String.fromFloat needed)), testid "og-budget-raise" ]
+                                        [ text (trv shared "offgrid.budget.raise" "Make my budget {cost}" [ ( "cost", money shared model needed ) ]) ]
+                                    ]
+
+                                Nothing ->
+                                    []
+                           )
+                    )
 
             else
                 div [ class "og-small-grid", testid "og-budget-options" ]
-                    (List.map
-                        (\o ->
-                            div [ classList [ ( "og-small-card", True ), ( "is-best", Just o.key == bestKey ) ], testid ("og-budget-option-" ++ o.key), HA.attribute "data-best" (if Just o.key == bestKey then "1" else "0"), HA.attribute "data-pct" (fmtNum shared 0 (Sim.effectivePct o.combo)) ]
-                                [ if Just o.key == bestKey then
-                                    span [ class "og-pick-tag is-stock", testid "og-budget-best" ] [ text ("⭐ " ++ tr shared "offgrid.budget.best" "best for your budget") ]
-
-                                  else
-                                    text ""
-                                , strong [] [ text o.title ]
-                                , p [] [ text o.parts ]
-                                , p [ class "og-small-numbers" ]
-                                    [ strong [] [ text (money shared model o.combo.cost) ]
-                                    , text " · "
-                                    , strong [] [ text (trv shared "offgrid.small.pct" "{pct}% off-grid" [ ( "pct", fmtNum shared 0 (Sim.effectivePct o.combo) ) ]) ]
-                                    ]
-                                , span [ class "og-muted" ] [ text (trv shared "offgrid.budget.saves" "saves about {save} a year" [ ( "save", money shared model o.combo.savingsPerYear ) ]) ]
-                                , button [ class "og-btn og-btn-primary og-btn-sm", onClick o.use, testid ("og-budget-use-" ++ o.key) ] [ text (tr shared "offgrid.budget.use" "Use this and customize") ]
-                                ]
-                        )
-                        options
-                    )
+                    (List.map (budgetCard shared model bestKey) options)
     ]
+
+
+budgetCard : Shared -> Model -> Maybe String -> BudgetOption -> Html Msg
+budgetCard shared model bestKey o =
+    div [ classList [ ( "og-small-card", True ), ( "is-best", Just o.key == bestKey ) ], testid ("og-budget-option-" ++ o.key), HA.attribute "data-best" (if Just o.key == bestKey then "1" else "0"), HA.attribute "data-pct" (fmtNum shared 0 (Sim.effectivePct o.combo)) ]
+        [ if Just o.key == bestKey then
+            span [ class "og-pick-tag is-stock", testid "og-budget-best" ] [ text ("⭐ " ++ tr shared "offgrid.budget.best" "best for your budget") ]
+
+          else
+            text ""
+        , strong [] [ text o.title ]
+        , p [ testid "og-budget-parts" ] [ text o.parts ]
+        , p [ class "og-small-numbers" ]
+            [ strong [ testid "og-budget-cost", HA.attribute "data-cost" (String.fromFloat o.combo.cost) ] [ text (money shared model o.combo.cost) ]
+            , text " · "
+            , strong [] [ text (trv shared "offgrid.small.pct" "{pct}% off-grid" [ ( "pct", fmtNum shared 0 (Sim.effectivePct o.combo) ) ]) ]
+            ]
+        , span [ class "og-muted" ] [ text (trv shared "offgrid.budget.saves" "saves about {save} a year" [ ( "save", money shared model o.combo.savingsPerYear ) ]) ]
+        , button [ class "og-btn og-btn-primary og-btn-sm", onClick o.use, testid ("og-budget-use-" ++ o.key) ] [ text (tr shared "offgrid.budget.use" "Use this and customize") ]
+        ]
 
 
 

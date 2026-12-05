@@ -1036,5 +1036,7 @@
   "offgrid.stores.body": "Achou mais barato em outro lugar, ou conhece uma loja de confiança? Abra uma issue no GitHub que eu confiro e coloco na lista. Ideias para o planejador também são bem-vindas.",
   "offgrid.stores.suggest": "Sugerir uma loja",
   "offgrid.stores.feature": "Pedir uma melhoria",
-  "offgrid.issues": "Problemas?"
+  "offgrid.issues": "Problemas?",
+  "offgrid.budget.cheapest": "O mais barato que serve na sua casa custa {cost}: faltam {more}.",
+  "offgrid.budget.raise": "Mudar meu orçamento para {cost}"
 }
