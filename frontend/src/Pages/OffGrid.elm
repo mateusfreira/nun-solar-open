@@ -2293,6 +2293,8 @@ view shared model =
             , div [ class "og-head-actions" ]
                 [ a [ href (issueTemplate ""), HA.target "_blank", HA.rel "noopener", class "og-btn og-btn-ghost og-issues-link", testid "og-issues-link" ]
                     [ text ("🐞 " ++ tr shared "offgrid.issues" "Problems?") ]
+                , a [ href "https://github.com/mateusfreira/nun-solar-open/fork", HA.target "_blank", HA.rel "noopener", class "og-btn og-btn-ghost og-issues-link", HA.title (tr shared "offgrid.forkHint" "The planner is open source: copy it to your GitHub and make it yours"), testid "og-fork-link" ]
+                    [ text ("🍴 " ++ tr shared "offgrid.fork" "Fork it") ]
                 , resetControl shared model
                 ]
             ]

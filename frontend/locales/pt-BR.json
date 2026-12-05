@@ -1038,5 +1038,7 @@
   "offgrid.stores.feature": "Pedir uma melhoria",
   "offgrid.issues": "Problemas?",
   "offgrid.budget.cheapest": "O mais barato que serve na sua casa custa {cost}: faltam {more}.",
-  "offgrid.budget.raise": "Mudar meu orçamento para {cost}"
+  "offgrid.budget.raise": "Mudar meu orçamento para {cost}",
+  "offgrid.fork": "Fazer fork",
+  "offgrid.forkHint": "O planejador é código aberto: copie para o seu GitHub e adapte do seu jeito"
 }

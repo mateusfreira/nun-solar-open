@@ -1038,5 +1038,7 @@
   "offgrid.stores.feature": "Ask for a feature",
   "offgrid.issues": "Problems?",
   "offgrid.budget.cheapest": "The cheapest that suits your house costs {cost}: {more} more.",
-  "offgrid.budget.raise": "Make my budget {cost}"
+  "offgrid.budget.raise": "Make my budget {cost}",
+  "offgrid.fork": "Fork it",
+  "offgrid.forkHint": "The planner is open source: copy it to your GitHub and make it yours"
 }
