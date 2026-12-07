@@ -918,7 +918,7 @@
   "offgrid.pick.custom": "Another model: type its numbers",
   "offgrid.disclaimer.title": "Shop around for the best price!",
   "offgrid.disclaimer.body": "I'd rather you saved your money to have more equipment than bought more expensive equipment to help The Freira :)",
-  "offgrid.disclaimer.date": "Prices seen on {date} (panels: Minha Casa Solar, PIX; batteries: Mercado Livre listings). They change every week; some links may be affiliate links.",
+  "offgrid.disclaimer.date": "Prices seen on {date} (Minha Casa Solar, Meu Gerador, NeoSolar and Inohouse: PIX price; Mercado Livre listings). They change every week; some links may be affiliate links.",
   "offgrid.level.inverter": "Inverter",
   "offgrid.inverter.choose": "Choose the inverter",
   "offgrid.inverter.hint": "The inverter turns the panels' and batteries' DC into the house's AC. Several units can work in parallel: two smaller ones often cost less than one big one.",

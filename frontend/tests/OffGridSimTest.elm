@@ -301,7 +301,7 @@ suite =
                 \_ ->
                     Catalog.smallKit
                         |> Maybe.map (\( i, b ) -> ( i.id, b.id, ( i.batteryVolts, b.volts ) ))
-                        |> Expect.equal (Just ( "srne-2430", "moura-24-100", ( 24, 24 ) ))
+                        |> Expect.equal (Just ( "must-pv29-3024", "moura-24-100", ( 24, 24 ) ))
             , test "a warranty not stated in the listing ranks after any stated one, even a cheaper item" <|
                 \_ ->
                     ( Catalog.rankKey 1000 0 > Catalog.rankKey 5000 0.25

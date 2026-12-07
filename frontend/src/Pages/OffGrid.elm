@@ -3721,7 +3721,7 @@ priceTip shared model extra =
         , title = "💸 " ++ tr shared "offgrid.disclaimer.title" "Shop around for the best price!"
         , body =
             [ p [] [ text (tr shared "offgrid.disclaimer.body" "I'd rather you saved your money to have more equipment than bought more expensive equipment to help The Freira :)") ]
-            , p [ class "og-muted" ] [ text (trv shared "offgrid.disclaimer.date" "Prices seen on {date} (panels: Minha Casa Solar, PIX; batteries: Mercado Livre listings). They change every week; some links may be affiliate links." [ ( "date", Catalog.pricesDate ) ]) ]
+            , p [ class "og-muted" ] [ text (trv shared "offgrid.disclaimer.date" "Prices seen on {date} (Minha Casa Solar, Meu Gerador, NeoSolar and Inohouse: PIX price; Mercado Livre listings). They change every week; some links may be affiliate links." [ ( "date", Catalog.pricesDate ) ]) ]
             ]
                 ++ extra
         }

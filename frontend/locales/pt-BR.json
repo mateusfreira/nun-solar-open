@@ -918,7 +918,7 @@
   "offgrid.pick.custom": "Outro modelo: digite os números",
   "offgrid.disclaimer.title": "Busque pelo melhor preço!",
   "offgrid.disclaimer.body": "Prefiro que você economize seu dinheiro para ter mais equipamento do que comprar equipamentos mais caros para ajudar o Freira :)",
-  "offgrid.disclaimer.date": "Preços vistos em {date} (painéis: Minha Casa Solar, PIX; baterias: anúncios do Mercado Livre). Mudam toda semana; alguns links podem ser de afiliado.",
+  "offgrid.disclaimer.date": "Preços vistos em {date} (Minha Casa Solar, Meu Gerador, NeoSolar e Inohouse: preço no PIX; anúncios do Mercado Livre). Mudam toda semana; alguns links podem ser de afiliado.",
   "offgrid.level.inverter": "Inversor",
   "offgrid.inverter.choose": "Escolha o inversor",
   "offgrid.inverter.hint": "O inversor transforma a energia DC dos painéis e baterias na AC da casa. Vários podem trabalhar em paralelo: dois menores muitas vezes custam menos que um grande.",
