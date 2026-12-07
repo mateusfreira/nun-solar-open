@@ -870,6 +870,16 @@ conditionRow devices observed timezone removable i c =
 
             else
                 base
+
+        -- The device's own metrics first, then the ones it has reported. Those
+        -- arrive a moment later and go at the end, so the list never jumps.
+        stableOptions id allowed =
+            let
+                own =
+                    allowedFor devices Dict.empty id
+            in
+            M.metricOptions (List.filter (\m -> List.member m allowed) own)
+                ++ M.metricOptions (List.filter (\m -> not (List.member m own)) allowed)
     in
     case c of
         Single s ->
@@ -882,7 +892,7 @@ conditionRow devices observed timezone removable i c =
                         M.metrics
 
                     else
-                        M.metricOptions allowed
+                        stableOptions s.deviceId allowed
 
                 metricDisabled =
                     s.deviceId == ""
@@ -960,7 +970,7 @@ conditionRow devices observed timezone removable i c =
                         M.metrics
 
                     else
-                        M.metricOptions allowed
+                        stableOptions ch.deviceId allowed
             in
             div (css rowStyle ++ [ testid "change-condition-row" ])
                 ([ field "Type" [ ( "flex", "1" ), ( "min-width", "0" ) ] [ input [ class "dm-input", value "Value changed", A.disabled True ] [] ]
