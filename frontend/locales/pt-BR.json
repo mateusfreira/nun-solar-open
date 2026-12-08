@@ -1041,5 +1041,22 @@
   "offgrid.budget.raise": "Mudar meu orçamento para {cost}",
   "offgrid.fork": "Fazer fork",
   "offgrid.forkHint": "O planejador é código aberto: copie para o seu GitHub e adapte do seu jeito",
-  "offgrid.batteries.seriesNote": "Prefira uma bateria de {iv} V: em série precisa de baterias iguais e BMS compatível."
+  "offgrid.batteries.seriesNote": "Prefira uma bateria de {iv} V: em série precisa de baterias iguais e BMS compatível.",
+  "history.title": "Histórico",
+  "history.metric": "Medida",
+  "history.range": "Período",
+  "history.range.today": "Hoje",
+  "history.range.24h": "24 h",
+  "history.range.3d": "3 d",
+  "history.range.7d": "7 d",
+  "history.loading": "Carregando…",
+  "history.empty": "Nenhuma leitura neste período.",
+  "history.error": "Erro ao carregar",
+  "history.retry": "Tentar de novo",
+  "history.in": "entrou",
+  "history.out": "saiu",
+  "history.charging": "carregando",
+  "history.discharging": "descarregando",
+  "history.show": "Ver no histórico",
+  "history.backToBank": "Voltar ao banco"
 }

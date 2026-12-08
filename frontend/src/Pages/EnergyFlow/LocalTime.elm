@@ -12,6 +12,7 @@ module Pages.EnergyFlow.LocalTime exposing
     , timeStr
     , weekdayLong
     , weekdayShort
+    , ymd
     )
 
 {-| Browser-local calendar maths for the Energy Flow page (the original uses

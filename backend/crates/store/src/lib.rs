@@ -351,6 +351,28 @@ impl Store {
         })
     }
 
+    /// The value at `points` evenly spaced instants in (from, to]: the newest reading in each slot,
+    /// one index seek each, newest first. Long ranges without reading every row.
+    pub fn sampled_history(&self, device: &str, metric: &str, from: i64, to: i64, points: i64) -> Result<Vec<DeviceReading>> {
+        blocking(|| {
+            let c = self.r();
+            let mut st = c.prepare_cached(
+                "SELECT * FROM readings WHERE device_id = ? AND metric_name = ? AND timestamp <= ? AND timestamp > ?
+                 ORDER BY timestamp DESC LIMIT 1",
+            )?;
+            let step = (to - from) as f64 / points as f64;
+            let mut out = Vec::new();
+            for i in 1..=points {
+                let t = (from as f64 + i as f64 * step).round() as i64;
+                if let Some(r) = st.query_row(params![device, metric, t, t - step.ceil() as i64], Self::row_to_reading).optional()? {
+                    out.push(r);
+                }
+            }
+            out.reverse();
+            Ok(out)
+        })
+    }
+
     pub fn previous_reading(&self, device: &str, metric: &str, before: i64) -> Result<Option<DeviceReading>> {
         let c = self.r();
         Ok(c.query_row(
@@ -511,6 +533,24 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sampled_history_one_reading_per_slot_newest_first_skipping_gaps() {
+        let s = Store::open_in_memory().unwrap();
+        let day = 86_400_000_i64;
+        let mut t = 0;
+        while t < 10 * day {
+            if !(4 * day..6 * day).contains(&t) {
+                s.insert_batch(&ReadingBatch { device_id: "d".into(), timestamp: t, readings: vec![Reading::new("pv_power", (t / day) as f64, None)] }).unwrap();
+            }
+            t += 3_600_000;
+        }
+        let got = s.sampled_history("d", "pv_power", 0, 10 * day, 10).unwrap();
+        // 10 one-day slots (end-inclusive); the slot (4d, 5d] has no reading.
+        assert_eq!(got.len(), 9);
+        assert!(got.windows(2).all(|w| w[0].timestamp > w[1].timestamp));
+        assert_eq!(got[0].timestamp, 10 * day - 3_600_000);
+    }
+
     use super::*;
     use nunsolar_core::Reading;
     use serde_json::json;

@@ -7,6 +7,7 @@ module Ui.EnergyFlowDevices exposing
     , init
     , isBatteryDevice
     , openDevice
+    , prettyMetric
     , subscriptions
     , update
     , viewDialog
@@ -37,6 +38,7 @@ import Set exposing (Set)
 import Shared exposing (Shared, testid)
 import Task
 import Time
+import Ui.DeviceHistory as DH
 
 
 type alias Reading =
@@ -873,6 +875,7 @@ type alias Dialog =
     , okKey : Maybe String
     , snapTs : Int
     , settings : Maybe Controls.Model
+    , history : Maybe DH.Model
     }
 
 
@@ -883,7 +886,7 @@ init =
 
 openDevice : Shared -> String -> Model -> Model
 openDevice shared id model =
-    { model | dialog = Just { id = id, okKey = Nothing, snapTs = shared.now, settings = Nothing } }
+    { model | dialog = Just { id = id, okKey = Nothing, snapTs = shared.now, settings = Nothing, history = Nothing } }
 
 
 {-| Optimistic values are dropped once the device reports the same state.
@@ -917,6 +920,7 @@ type Msg
     | RefreshSnapshot Time.Posix
     | ShowSettings String
     | SettingsMsg Controls.Msg
+    | HistoryMsg DH.Msg
     | NoOp
 
 
@@ -936,7 +940,35 @@ update shared msg model =
             ( { model | filter = f }, Cmd.none )
 
         Open id ->
-            ( openDevice shared id model, Cmd.none )
+            -- The History chart opens on the device's power flow and loads today's readings.
+            let
+                historyMetrics =
+                    DH.metricsOf (readsOf shared.readings id)
+            in
+            if List.isEmpty historyMetrics then
+                ( openDevice shared id model, Cmd.none )
+
+            else
+                let
+                    ( h, cmd ) =
+                        DH.init shared id historyMetrics Nothing
+
+                    m =
+                        openDevice shared id model
+                in
+                ( { m | dialog = m.dialog |> Maybe.map (\d -> { d | history = Just h }) }, Cmd.map HistoryMsg cmd )
+
+        HistoryMsg sub ->
+            case model.dialog |> Maybe.andThen (\d -> d.history |> Maybe.map (Tuple.pair d)) of
+                Just ( d, h ) ->
+                    let
+                        ( h2, cmd ) =
+                            DH.update shared sub h
+                    in
+                    ( { model | dialog = Just { d | history = Just h2 } }, Cmd.map HistoryMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         CloseDialog ->
             ( { model | dialog = Nothing }, Cmd.none )
@@ -1491,6 +1523,13 @@ viewDialog shared devices readings model =
                         ]
                      , actionBar shared model dl device r
                      ]
+                        ++ (case dl.history of
+                                Just h ->
+                                    [ Html.map HistoryMsg (DH.view shared prettyMetric (DH.metricsOf r) h) ]
+
+                                Nothing ->
+                                    []
+                           )
                         ++ (if List.isEmpty metricsList then
                                 []
 

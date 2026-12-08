@@ -46,8 +46,8 @@ factorStr factor =
         Fmt.toFixed 0 factor
 
 
-batteryCard : Shared -> Device -> Readings -> Int -> Html msg
-batteryCard shared device latest now =
+batteryCard : Shared -> Device -> Readings -> Int -> Maybe ( msg, Bool ) -> Html msg
+batteryCard shared device latest now historyBtn =
     let
         t =
             Shared.tv shared
@@ -131,6 +131,33 @@ batteryCard shared device latest now =
         ]
         (div [ class "bd-battery-head" ]
             [ b [ testid "bank-battery-name" ] [ text device.name ]
+            , case ( historyBtn, Dict.get device.id latest ) of
+                ( Just ( msg, on ), Just _ ) ->
+                    button
+                        [ class
+                            ("bd-history-btn"
+                                ++ (if on then
+                                        " is-active"
+
+                                    else
+                                        ""
+                                   )
+                            )
+                        , testid "bank-battery-history"
+                        , attribute "aria-pressed"
+                            (if on then
+                                "true"
+
+                             else
+                                "false"
+                            )
+                        , title (Shared.t shared "history.show")
+                        , onClick msg
+                        ]
+                        [ text "📈" ]
+
+                _ ->
+                    text ""
             , small
                 [ class
                     (if fresh then
@@ -349,6 +376,10 @@ view :
         , now : Int
         , onClose : msg
         , noOp : msg
+        , history : Html msg
+        , historyId : String
+        , onHistory : String -> msg
+        , onHistoryBack : msg
         }
     -> Html msg
 view shared cfgIn =
@@ -543,6 +574,17 @@ view shared cfgIn =
                             else
                                 []
                            )
+                        ++ (if cfgIn.historyId /= cfgIn.bank.id then
+                                [ p [ class "bd-history-of", testid "bank-history-of" ]
+                                    [ text (cfgIn.devices |> List.filter (\d -> d.id == cfgIn.historyId) |> List.head |> Maybe.map .name |> Maybe.withDefault "")
+                                    , button [ onClick cfgIn.onHistoryBack, testid "bank-history-back" ] [ text (Shared.t shared "history.backToBank") ]
+                                    ]
+                                ]
+
+                            else
+                                []
+                           )
+                        ++ [ div [ class "bd-history" ] [ cfgIn.history ] ]
                         ++ [ section [ class "bd-layout", testid "bank-layout" ]
                                 (List.indexedMap
                                     (\bi branch ->
@@ -553,7 +595,7 @@ view shared cfgIn =
                                                     (\member ->
                                                         case member.deviceId |> Maybe.andThen (\id -> List.filter (\d -> d.id == id) cfgIn.devices |> List.head) of
                                                             Just device ->
-                                                                batteryCard shared device cfgIn.latest now
+                                                                batteryCard shared device cfgIn.latest now (Just ( cfgIn.onHistory device.id, cfgIn.historyId == device.id ))
 
                                                             Nothing ->
                                                                 li [ class "bd-battery is-unread", testid "bank-battery-unread" ]

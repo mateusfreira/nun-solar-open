@@ -34,6 +34,7 @@ import Svg.Attributes as SA
 import Task
 import Time
 import TimeFmt
+import Ui.DeviceHistory as DH
 import Ui.EnergyFlowDevices as Devices
 import Url
 
@@ -46,6 +47,7 @@ type alias Model =
     , overrides : Dict String Float
     , control : Maybe Controls.Model
     , bankOpen : Bool
+    , bankHistory : Maybe DH.Model
     , photoKnown : Maybe String
     , photoLoading : Maybe String
     , photo : Maybe String
@@ -78,6 +80,8 @@ type Msg
     | ControlMsg Controls.Msg
     | OpenBank
     | CloseBank
+    | BankHistoryShow String
+    | BankHistoryMsg DH.Msg
     | DevicesMsg Devices.Msg
     | NoOp
 
@@ -133,6 +137,7 @@ init shared =
             , overrides = Dict.empty
             , control = Nothing
             , bankOpen = False
+            , bankHistory = Nothing
             , photoKnown = Nothing
             , photoLoading = Nothing
             , photo = Nothing
@@ -552,10 +557,39 @@ update shared msg model =
                     ( model, Cmd.none, [] )
 
         OpenBank ->
-            ( { model | bankOpen = True }, Cmd.none, [] )
+            -- The History chart opens on the bank's own battery power.
+            case shared.devices |> List.filter (\d -> d.kind == "battery_bank" && d.enabled) |> List.head of
+                Just bank ->
+                    let
+                        ( h, cmd ) =
+                            bankHistoryFor shared bank.id
+                    in
+                    ( { model | bankOpen = True, bankHistory = h }, cmd, [] )
+
+                Nothing ->
+                    ( { model | bankOpen = True }, Cmd.none, [] )
+
+        BankHistoryShow id ->
+            let
+                ( h, cmd ) =
+                    bankHistoryFor shared id
+            in
+            ( { model | bankHistory = h }, cmd, [] )
+
+        BankHistoryMsg sub ->
+            case model.bankHistory of
+                Just h ->
+                    let
+                        ( h2, cmd ) =
+                            DH.update shared sub h
+                    in
+                    ( { model | bankHistory = Just h2 }, Cmd.map BankHistoryMsg cmd, [] )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
 
         CloseBank ->
-            ( { model | bankOpen = False }, Cmd.none, [] )
+            ( { model | bankOpen = False, bankHistory = Nothing }, Cmd.none, [] )
 
         DevicesMsg sub ->
             let
@@ -600,6 +634,19 @@ openControl shared kind model =
 
         Nothing ->
             ( model, Cmd.none, [] )
+
+
+bankHistoryFor : Shared -> String -> ( Maybe DH.Model, Cmd Msg )
+bankHistoryFor shared id =
+    let
+        metrics =
+            DH.metricsOf (Dict.get id shared.readings |> Maybe.withDefault Dict.empty)
+    in
+    if List.isEmpty metrics then
+        ( Nothing, Cmd.none )
+
+    else
+        DH.init shared id metrics (Just "battery_power") |> Tuple.mapBoth Just (Cmd.map BankHistoryMsg)
 
 
 onEvent : Event -> Maybe Msg
@@ -2275,6 +2322,16 @@ viewReady shared model t locale zone now latest devices =
                         , now = now
                         , onClose = CloseBank
                         , noOp = NoOp
+                        , history =
+                            case model.bankHistory of
+                                Just h ->
+                                    Html.map BankHistoryMsg (DH.view shared Devices.prettyMetric (DH.metricsOf (Dict.get (DH.deviceId h) shared.readings |> Maybe.withDefault Dict.empty)) h)
+
+                                Nothing ->
+                                    text ""
+                        , historyId = model.bankHistory |> Maybe.map DH.deviceId |> Maybe.withDefault bd.id
+                        , onHistory = BankHistoryShow
+                        , onHistoryBack = BankHistoryShow bd.id
                         }
                     ]
 

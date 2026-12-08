@@ -1,0 +1,19 @@
+/* Per-device History chart (Ui/DeviceHistory.elm): same rules as the closed build. */
+.dh { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius, 10px); }
+.dh-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.dh-head strong { font-size: 13px; margin-right: auto; }
+.dh-metric { font: inherit; font-size: 12px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-card, transparent); color: var(--text-primary); max-width: 220px; }
+.dh-ranges { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.dh-ranges button { border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; padding: 3px 9px; cursor: pointer; }
+.dh-ranges button.is-active { background: var(--accent-solar, #f59e0b); color: #111827; font-weight: 600; }
+.dh-msg { font-size: 12px; color: var(--text-secondary); padding: 18px 0; text-align: center; }
+.dh-msg.is-error { color: #ef4444; }
+.dh-msg button { margin-left: 8px; font: inherit; font-size: 12px; }
+.dh-totals { margin: 4px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dh-totals .is-in, .dh-tip .is-in { color: #16a34a; font-weight: 600; }
+.dh-totals .is-out, .dh-tip .is-out { color: #dc2626; font-weight: 600; }
+.dh-tip { background: var(--bg-card, #fff); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 12px; box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+.bd-history-btn { margin-left: 6px; border: 1px solid var(--border); background: transparent; border-radius: 6px; padding: 0 5px; cursor: pointer; font-size: 12px; }
+.bd-history-btn.is-active { border-color: var(--accent-solar, #f59e0b); }
+.bd-history-of { margin: 8px 0 0; font-size: 12px; color: var(--text-secondary); display: flex; gap: 8px; align-items: center; }
+.bd-history-of button { font: inherit; font-size: 12px; }

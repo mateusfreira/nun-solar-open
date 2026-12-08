@@ -347,6 +347,8 @@ struct HistoryQ {
     from: Option<String>,
     to: Option<String>,
     limit: Option<String>,
+    /// Evenly spaced samples instead of every row (2..=2000), like the closed build.
+    points: Option<String>,
 }
 
 fn int(v: &Option<String>) -> Option<i64> {
@@ -362,6 +364,11 @@ async fn device_readings(Extension(app): Ext, Path(id): Path<String>, Query(q): 
     let now = now_ms();
     let from = int(&q.from).unwrap_or(now - 86_400_000);
     let to = int(&q.to).unwrap_or(now);
+    if let Some(points) = int(&q.points).filter(|p| *p > 0) {
+        if to > from {
+            return ok(app.store.sampled_history(&id, &metric, from, to, points.clamp(2, 2000))?);
+        }
+    }
     ok(app.store.history(&id, &metric, from, to, int(&q.limit).unwrap_or(1000))?)
 }
 
