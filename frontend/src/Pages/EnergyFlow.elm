@@ -1770,7 +1770,14 @@ scene t m s now canOpenBank =
 
           else
             Scene.felicityInverter 295 300 m.sunToFelicity mainSoc
-        , Scene.mainRack4 295 640 mainSoc m.felicity.batteryState
+        , let
+            packs =
+                Scene.mainPackCount (banks.main |> Maybe.map .description) (banks.main |> Maybe.map .capacityWh)
+
+            packKwh =
+                banks.main |> Maybe.map (\b_ -> toFloat (round (b_.capacityWh / toFloat packs / 100)) / 10) |> Maybe.withDefault 4.8
+          in
+          Scene.mainRack 295 640 mainSoc m.felicity.batteryState packs packKwh
         , Scene.house 690 290 m.felicityToHouse
         , case m.ecoflow.node.id of
             Just _ ->

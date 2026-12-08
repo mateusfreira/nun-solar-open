@@ -9,7 +9,8 @@ module Pages.EnergyFlow.Scene exposing
     , felicityInverter
     , house
     , label
-    , mainRack4
+    , mainPackCount
+    , mainRack
     , network
     , panelArray
     , smartPlug
@@ -728,32 +729,104 @@ defs =
         ]
 
 
-{-| Main bank: four 15S 100 Ah packs in parallel, one shared charge gauge.
+{-| How many packs the main bank has: "5 × 15S LiFePO4 · 100 Ah · parallel" → 5;
+otherwise its capacity in 4.8 kWh packs; 4 when nothing is known. Kept in 1..8.
 -}
-mainRack4 : Float -> Float -> Maybe Float -> BatteryState -> Svg msg
-mainRack4 x y soc state =
+mainPackCount : Maybe String -> Maybe Float -> Int
+mainPackCount description capacityWh =
     let
-        h =
-            50
+        lead =
+            description
+                |> Maybe.map String.trimLeft
+                |> Maybe.andThen
+                    (\d ->
+                        let
+                            digits =
+                                String.fromList (takeWhileDigit (String.toList d))
 
+                            rest =
+                                String.dropLeft (String.length digits) d |> String.trimLeft
+                        in
+                        if digits /= "" && (String.startsWith "×" rest || String.startsWith "x" rest) then
+                            String.toInt digits
+
+                        else
+                            Nothing
+                    )
+
+        n =
+            case lead of
+                Just k ->
+                    k
+
+                Nothing ->
+                    case capacityWh of
+                        Just c ->
+                            if c > 0 then
+                                round (c / 4800)
+
+                            else
+                                4
+
+                        Nothing ->
+                            4
+    in
+    clamp 1 8
+        (if n <= 0 then
+            4
+
+         else
+            n
+        )
+
+
+takeWhileDigit : List Char -> List Char
+takeWhileDigit cs =
+    case cs of
+        c :: more ->
+            if Char.isDigit c then
+                c :: takeWhileDigit more
+
+            else
+                []
+
+        [] ->
+            []
+
+
+{-| Main bank: `packs` 15S 100 Ah packs in parallel (from the bank's config), one shared charge gauge.
+-}
+mainRack : Float -> Float -> Maybe Float -> BatteryState -> Int -> Float -> Svg msg
+mainRack x y soc state packs packKwh =
+    let
         gap =
             6
 
-        packs =
-            4
+        -- Up to 5 packs keep their height; more get thinner so the rack ends above the ground.
+        h =
+            min 50 (toFloat (floor ((5 * 56 - gap) / toFloat packs)) - gap)
 
         bigH =
-            packs * (h + gap) - gap
+            toFloat packs * (h + gap) - gap
+
+        kwh =
+            (if packKwh == toFloat (round packKwh) then
+                String.fromInt (round packKwh)
+
+             else
+                String.fromFloat (toFloat (round (packKwh * 10)) / 10)
+            )
+                ++ " kWh"
     in
-    g [ translate x y, A.class ("ef-battery is-" ++ FM.stateName state), testid "ef-main-rack" ]
+    g [ translate x y, A.class ("ef-battery is-" ++ FM.stateName state), testid "ef-main-rack", Html.Attributes.attribute "data-packs" (String.fromInt packs) ]
         ([ rect [ A.x "6", A.y "10", A.width "180", A.height (f (bigH + 4)), A.rx "14", A.fill "#000", A.opacity "0.1" ] [] ]
             ++ List.map
                 (\k ->
                     g [ translate 0 (toFloat k * (h + gap)), testid "ef-main-pack" ]
-                        [ rect [ A.width "180", A.height (f h), A.rx "10", A.fill "url(#ef-graphite)" ] []
-                        , rect
+                        ([ rect [ A.width "180", A.height (f h), A.rx "10", A.fill "url(#ef-graphite)" ] []
+                         , rect
                             [ A.x "12"
-                            , A.y "12"
+                            , A.y (f (min 12 (h / 4)))
                             , A.width "8"
                             , A.height "8"
                             , A.rx "4"
@@ -767,10 +840,21 @@ mainRack4 x y soc state =
                             , A.class "ef-led"
                             ]
                             []
-                        , text_ [ A.x "28", A.y "21", A.class "ef-pack-text" ] [ text "15S · 100 Ah" ]
-                        , rect [ A.x "12", A.y "31", A.width "96", A.height "4", A.rx "2", A.fill "#4a515b" ] []
-                        , text_ [ A.x "12", A.y "46", A.class "ef-pack-sub" ] [ text "4.8 kWh" ]
-                        ]
+                         , text_ [ A.x "28", A.y (f (min 21 (h / 2.4))), A.class "ef-pack-text" ] [ text "15S · 100 Ah" ]
+                         ]
+                            ++ (if h >= 44 then
+                                    [ rect [ A.x "12", A.y "31", A.width "96", A.height "4", A.rx "2", A.fill "#4a515b" ] [] ]
+
+                                else
+                                    []
+                               )
+                            ++ (if h >= 40 then
+                                    [ text_ [ A.x "12", A.y (f (min 46 (h - 4))), A.class "ef-pack-sub" ] [ text kwh ] ]
+
+                                else
+                                    []
+                               )
+                        )
                 )
                 (List.range 0 (packs - 1))
             ++ [ socGauge 140 8 26 (bigH - 16) soc state ]
