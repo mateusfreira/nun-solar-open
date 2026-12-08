@@ -18,6 +18,24 @@ Um painel que roda no seu próprio servidor, para uma casa off-grid ou com energ
 * **Backend:** Rust (`backend/`): API HTTP (axum), banco SQLite, motor de regras e conectores dos aparelhos.
 * **Atualização ao vivo:** [NunDB](https://github.com/mateusfreira/nun-db). O servidor grava cada nova leitura e cada evento no NunDB, e o navegador acompanha essas chaves com um usuário só de leitura. Toda vez que inicia, o NunSolar cria o que precisa no NunDB (banco, um usuário de escrita e um só de leitura, permissões); não há nada para configurar à mão.
 
+## Telas
+
+*Da casa simulada de demonstração (`NUNSOLAR_DEMO=1`), sem dados reais.*
+
+![Fluxo de energia: sol, inversores, baterias e EcoFlow, ao vivo](docs/screenshots/energy-flow.jpg)
+
+| Painel central | Mapa dos aparelhos |
+|:---:|:---:|
+| ![Painel central: números ao vivo sobre a ilustração da propriedade](docs/screenshots/central-dashboard.jpg) | ![Mapa dos aparelhos: arraste os aparelhos para a casa](docs/screenshots/device-map.jpg) |
+| **Painel na TV** | **Planejador off-grid** |
+| ![Painel na TV: números grandes para a TV da parede](docs/screenshots/tv-dashboard.jpg) | ![Planejador off-grid: das contas de luz ao sistema completo](docs/screenshots/offgrid-planner.jpg) |
+
+## Vídeos
+
+| [![NunSolar: o app](docs/videos/app.jpg)](https://youtu.be/zjAc64WRm8k) | [![DevTools + IA: tirando os dados do inversor](docs/videos/devtools.jpg)](https://youtu.be/xHCzgjEG6DQ) | [![Planejador off-grid](docs/videos/offgrid-planner.jpg)](https://youtu.be/V0h2OcL7SMs) |
+|:---:|:---:|:---:|
+| **[Criei com IA o APP que controla minha CASA OFF-GRID](https://youtu.be/zjAc64WRm8k)**<br>O app: o que ele faz e como eu uso em casa (8/12/2026) | **[O vídeo que a Felicity Solar não quer que você veja](https://youtu.be/xHCzgjEG6DQ)**<br>Para devs: como tirei os dados do inversor com DevTools + IA (10/12/2026) | **[Quanto custa deixar a CASA TODA off-grid?](https://youtu.be/V0h2OcL7SMs)**<br>O simulador off-grid grátis e de código aberto ([experimente](https://blog.freira.dev/nunsolar-site/offgrid/)) (15/12/2026) |
+
 ## Começo rápido (Docker)
 
 Você precisa de:

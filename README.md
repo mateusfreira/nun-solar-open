@@ -18,6 +18,24 @@ A self-hosted dashboard for an off-grid or solar home:
 * **Backend:** Rust (`backend/`): HTTP API (axum), SQLite storage, rule engine, device connectors.
 * **Live updates:** [NunDB](https://github.com/mateusfreira/nun-db). The server writes every new reading and event to NunDB, and browsers watch those keys with a read-only user. On every start NunSolar creates what it needs in NunDB (database, a writer user and a read-only user, permissions), so there is nothing to set up by hand.
 
+## Screenshots
+
+*From the simulated demo home (`NUNSOLAR_DEMO=1`), no real data.*
+
+![Energy flow: solar, inverters, batteries and EcoFlow, live](docs/screenshots/energy-flow.jpg)
+
+| Central dashboard | Device map |
+|:---:|:---:|
+| ![Central dashboard: live numbers over an illustrated property](docs/screenshots/central-dashboard.jpg) | ![Device map: drag devices onto the house](docs/screenshots/device-map.jpg) |
+| **TV dashboard** | **Off-grid planner** |
+| ![TV dashboard: big numbers for a TV on the wall](docs/screenshots/tv-dashboard.jpg) | ![Off-grid planner: from your power bills to a full system](docs/screenshots/offgrid-planner.jpg) |
+
+## Videos (in Portuguese)
+
+| [![NunSolar: the app](docs/videos/app.jpg)](https://youtu.be/zjAc64WRm8k) | [![DevTools + AI: getting the inverter data](docs/videos/devtools.jpg)](https://youtu.be/xHCzgjEG6DQ) | [![Off-grid planner](docs/videos/offgrid-planner.jpg)](https://youtu.be/V0h2OcL7SMs) |
+|:---:|:---:|:---:|
+| **[Criei com IA o APP que controla minha CASA OFF-GRID](https://youtu.be/zjAc64WRm8k)**<br>The app: what it does and how I use it at home (Dec 8, 2026) | **[O vídeo que a Felicity Solar não quer que você veja](https://youtu.be/xHCzgjEG6DQ)**<br>For developers: how I got the inverter data with DevTools + AI (Dec 10, 2026) | **[Quanto custa deixar a CASA TODA off-grid?](https://youtu.be/V0h2OcL7SMs)**<br>The free, open-source off-grid planner ([try it](https://blog.freira.dev/nunsolar-site/offgrid/)) (Dec 15, 2026) |
+
 ## Quick start (Docker)
 
 You need:
