@@ -7,8 +7,8 @@ servers panels (React components/DeviceManager.tsx).
 import Api exposing (Device)
 import Dict exposing (Dict)
 import Html exposing (Html, a, button, div, label, optgroup, option, p, select, span, strong, text)
-import Html.Attributes exposing (attribute, class, disabled, href, placeholder, selected, step, style, type_, value)
-import Html.Events exposing (on, onClick, onInput)
+import Html.Attributes exposing (attribute, checked, class, disabled, href, placeholder, selected, step, style, type_, value)
+import Html.Events exposing (on, onCheck, onClick, onInput)
 import Http
 import Json.Decode as D
 import Json.Encode as E
@@ -23,6 +23,7 @@ import Task exposing (Task)
 import Time
 import TimeFmt
 import Ui.DeviceActions as DA
+import Url
 
 
 type View
@@ -57,6 +58,10 @@ type alias Model =
     , discovery : Discovery.Model
     , pendingPreset : Maybe String
     , pendingDelete : Maybe String
+
+    -- Payback per counted device, for the row badge ("💰 62% paid").
+    , payback : Dict String { pct : Float, paid : Bool }
+    , currency : String
     }
 
 
@@ -74,6 +79,8 @@ type Msg
     | SetConnectionType String
     | ToggleEnabled
     | ToggleRole
+    | SetPaybackEnabled Bool
+    | PaybackLoaded (Result Http.Error ( String, List ( String, { pct : Float, paid : Bool } ) ))
     | PickPreset String
     | VsocVoltage Int String
     | VsocSoc Int String
@@ -185,6 +192,48 @@ hasManualFlag shared =
     shared.url.query |> Maybe.map (String.split "&" >> List.member "manual=1") |> Maybe.withDefault False
 
 
+{-| `/devices?edit=<id>`: the Payback page's "Edit" and "Count for payback" open that device's form.
+-}
+editFlag : Shared -> Maybe String
+editFlag shared =
+    shared.url.query
+        |> Maybe.withDefault ""
+        |> String.split "&"
+        |> List.filter (String.startsWith "edit=")
+        |> List.head
+        |> Maybe.andThen (String.dropLeft 5 >> Url.percentDecode)
+        |> Maybe.andThen
+            (\id ->
+                if id == "" then
+                    Nothing
+
+                else
+                    Just id
+            )
+
+
+{-| The currency and, per counted device, how much of it the savings have paid.
+-}
+paybackDecoder : D.Decoder ( String, List ( String, { pct : Float, paid : Bool } ) )
+paybackDecoder =
+    D.map2 Tuple.pair
+        (D.oneOf [ D.field "currency" D.string, D.succeed "R$" ])
+        (D.field "items"
+            (D.list
+                (D.map3 (\id pct paidOff -> ( id, { pct = pct, paid = paidOff /= Nothing } ))
+                    (D.field "deviceId" D.string)
+                    (D.oneOf [ D.field "pct" D.float, D.succeed 0 ])
+                    (D.oneOf [ D.field "paidOffDate" (D.nullable D.string), D.succeed Nothing ])
+                )
+            )
+        )
+
+
+loadPayback : Cmd Msg
+loadPayback =
+    Api.getJson "/api/payback" paybackDecoder PaybackLoaded
+
+
 init : Shared -> ( Model, Cmd Msg )
 init shared =
     let
@@ -214,6 +263,8 @@ init shared =
             , discovery = Discovery.init
             , pendingPreset = Nothing
             , pendingDelete = Nothing
+            , payback = Dict.empty
+            , currency = "R$"
             }
     in
     ( if manual then
@@ -225,6 +276,7 @@ init shared =
         [ loadDevices
         , Api.getJson "/api/onboarding/providers" providersDecoder ProvidersLoaded
         , Api.getJson "/api/library/items" libraryDecoder LibraryLoaded
+        , loadPayback
         , Cmd.map BridgeMsg bridgeCmd
         , Cmd.map ServersMsg serversCmd
         , if manual then
@@ -268,7 +320,21 @@ update shared msg model =
     in
     case msg of
         DevicesLoaded (Ok ds) ->
-            ( { model | devices = ds }, Cmd.none, [ ReloadReadings ] )
+            let
+                loaded =
+                    { model | devices = ds }
+            in
+            case editFlag shared |> Maybe.andThen (\id -> List.filter (\d -> d.id == id) ds |> List.head) of
+                Just d ->
+                    -- Asked for by the address: open that device's form once, and tidy the address.
+                    if model.view == List then
+                        ( { loaded | form = Form.fromDevice d, editing = Just (Existing d.id), view = FormView, error = "" }, Cmd.none, [ ReloadReadings, ReplaceUrl "/devices" ] )
+
+                    else
+                        ( loaded, Cmd.none, [ ReloadReadings ] )
+
+                Nothing ->
+                    ( loaded, Cmd.none, [ ReloadReadings ] )
 
         DevicesLoaded (Err _) ->
             just model
@@ -329,6 +395,15 @@ update shared msg model =
         ToggleRole ->
             just { model | form = { form | roleBattery = not form.roleBattery } }
 
+        SetPaybackEnabled yes ->
+            just { model | form = { form | paybackEnabled = yes } }
+
+        PaybackLoaded (Ok ( currency, items )) ->
+            just { model | payback = Dict.fromList items, currency = currency }
+
+        PaybackLoaded (Err _) ->
+            just model
+
         PickPreset id ->
             if id /= "" && not (List.isEmpty form.vsoc) then
                 ( { model | pendingPreset = Just id }, Ports.confirmDialog ( confirmPreset, "This will overwrite the current voltage→SOC map. Continue?" ), [] )
@@ -385,7 +460,7 @@ update shared msg model =
                 isNew =
                     model.editing == Just New
             in
-            case Form.validate isNew (Shared.t shared "devices.jbd.addressInvalid") form of
+            case Form.validate isNew { jbdInvalid = Shared.t shared "devices.jbd.addressInvalid", paybackNeeds = Shared.t shared "devices.payback.needs" } form of
                 Just problem ->
                     just { model | error = problem }
 
@@ -400,7 +475,7 @@ update shared msg model =
                                     E.null
 
                         body =
-                            Form.payload isNew existingMeta form
+                            Form.payload isNew existingMeta (Form.defaultPaybackOrder model.devices form)
 
                         req =
                             case model.editing of
@@ -413,7 +488,7 @@ update shared msg model =
                     ( { model | saving = True, error = "" }, req, [] )
 
         Saved (Ok ()) ->
-            ( { model | saving = False, view = List, editing = Nothing }, loadDevices, [ ReloadDevices ] )
+            ( { model | saving = False, view = List, editing = Nothing }, Cmd.batch [ loadDevices, loadPayback ], [ ReloadDevices ] )
 
         Saved (Err e) ->
             just { model | saving = False, error = failText "Failed to save" e }
@@ -921,6 +996,31 @@ roleSection model =
         ]
 
 
+{-| What the device cost and when it was bought, to count it on the Payback page.
+-}
+paybackSection : Shared -> Model -> List (Html Msg)
+paybackSection shared model =
+    let
+        t k =
+            Shared.t shared ("devices.payback." ++ k)
+
+        input_ labelText key kind ph tid =
+            field labelText (Form.get key model.form) (SetField key) { placeholder = ph, type_ = kind, testId = tid }
+    in
+    [ div [ class "dm-section-label", testid "device-payback-section" ] [ text ("💰 " ++ t "section") ]
+    , grid
+        [ label [ class "dm-field", style "display" "flex", style "flex-direction" "row", style "align-items" "center", style "gap" "8px", style "grid-column" "1 / -1" ]
+            [ Html.input [ type_ "checkbox", checked model.form.paybackEnabled, onCheck SetPaybackEnabled, testid "device-payback-enabled" ] []
+            , span [ class "dm-field-label", style "margin" "0" ] [ text (t "enabled") ]
+            ]
+        , input_ (t "price" ++ " (" ++ model.currency ++ ")") "payback_price" "number" "e.g. 8500" "device-payback-price"
+        , input_ (t "date") "payback_date" "date" "" "device-payback-date"
+        , input_ (t "order") "payback_order" "number" "1" "device-payback-order"
+        , hint [ style "margin" "0", style "grid-column" "1 / -1" ] [ text (t "hint") ]
+        ]
+    ]
+
+
 formCard : Shared -> Model -> Html Msg
 formCard shared model =
     let
@@ -950,6 +1050,7 @@ formCard shared model =
                , toggleRow "Battery Role" model.form.roleBattery ToggleRole "device-battery-role-toggle"
                ]
             ++ roleSection model
+            ++ paybackSection shared model
             ++ [ case model.testResult of
                     Just r ->
                         div
@@ -1078,6 +1179,23 @@ deviceRow shared model d =
                                 []
                        )
                     ++ [ text (" / Last seen: " ++ TimeFmt.timeAgo shared.zone shared.now lastSeen) ]
+                    ++ (case Dict.get d.id model.payback of
+                            Just pb ->
+                                [ text " "
+                                , a [ href "/payback", class "dm-payback-badge", testid "device-row-payback" ]
+                                    [ text
+                                        (if pb.paid then
+                                            Shared.t shared "devices.payback.badgePaid"
+
+                                         else
+                                            Shared.tv shared "devices.payback.badgePct" [ ( "pct", String.fromInt (round pb.pct) ) ]
+                                        )
+                                    ]
+                                ]
+
+                            Nothing ->
+                                []
+                       )
                 )
             ]
         , div [ class "dm-device-row-actions" ]

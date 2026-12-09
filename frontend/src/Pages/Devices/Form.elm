@@ -2,6 +2,7 @@ module Pages.Devices.Form exposing
     ( Form
     , applyPreset
     , buildConnectionInfo
+    , defaultPaybackOrder
     , deviceTypeLabel
     , deviceTypes
     , empty
@@ -56,6 +57,7 @@ type alias Form =
     , enabled : Bool
     , roleBattery : Bool
     , vsoc : List ( String, String )
+    , paybackEnabled : Bool
     }
 
 
@@ -109,12 +111,15 @@ defaults =
         , ( "role_capacityAh", "" )
         , ( "role_socFullVoltage", "" )
         , ( "role_socEmptyVoltage", "" )
+        , ( "payback_price", "" )
+        , ( "payback_date", "" )
+        , ( "payback_order", "" )
         ]
 
 
 empty : Form
 empty =
-    { fields = defaults, enabled = True, roleBattery = False, vsoc = [] }
+    { fields = defaults, enabled = True, roleBattery = False, vsoc = [], paybackEnabled = False }
 
 
 get : String -> Form -> String
@@ -440,8 +445,17 @@ fromDevice d =
             else
                 f
 
+        pb k =
+            D.decodeValue (D.at [ "payback", k ] D.value) d.metadata |> Result.toMaybe |> Maybe.andThen valueText
+
+        withPayback f =
+            { f | paybackEnabled = D.decodeValue (D.at [ "payback", "enabled" ] D.bool) d.metadata == Ok True }
+                |> set "payback_price" (pb "price" |> Maybe.andThen (\v -> if v == "0" then Nothing else Just v) |> Maybe.withDefault "")
+                |> set "payback_date" (pb "purchaseDate" |> Maybe.withDefault "")
+                |> set "payback_order" (pb "order" |> Maybe.withDefault "")
+
         f0 =
-            withRole base
+            withPayback (withRole base)
 
         ct =
             cOr "type" ""
@@ -572,10 +586,11 @@ isJbdAddress s =
 
 
 {-| The first problem with the form, as the original words it (Nothing = save).
-`isNew`: adding, not editing. `jbdInvalid`: translated "devices.jbd.addressInvalid".
+`isNew`: adding, not editing. The two translated messages: "devices.jbd.addressInvalid"
+and "devices.payback.needs" (a device counted for payback needs a price and a purchase date).
 -}
-validate : Bool -> String -> Form -> Maybe String
-validate isNew jbdInvalid f =
+validate : Bool -> { jbdInvalid : String, paybackNeeds : String } -> Form -> Maybe String
+validate isNew msgs f =
     let
         g k =
             get k f
@@ -603,15 +618,35 @@ validate isNew jbdInvalid f =
             , ( t == "bambu_printer" && isNew && blank "bambu_accessCode", "LAN access code is required" )
             , ( t == "server" && blank "server_host", "Server host name is required (the name it reports with)" )
             , ( t == "label_printer" && blank "label_name", "Bluetooth name is required" )
-            , ( t == "jbd_bms" && not (isJbdAddress (String.trim (g "jbd_address"))), jbdInvalid )
+            , ( t == "jbd_bms" && not (isJbdAddress (String.trim (g "jbd_address"))), msgs.jbdInvalid )
+            , ( f.paybackEnabled && (not ((jsParseFloat (g "payback_price") |> Maybe.withDefault 0) > 0) || g "payback_date" == ""), msgs.paybackNeeds )
             , ( String.startsWith "tuya_" t && blank "tuya_deviceId", "Tuya Device ID is required" )
             ]
     in
     checks |> List.filter Tuple.first |> List.head |> Maybe.map Tuple.second
 
 
+{-| A blank payback order becomes the next free position: the highest order any
+device has, plus one.
+-}
+defaultPaybackOrder : List Device -> Form -> Form
+defaultPaybackOrder devices f =
+    if get "payback_order" f /= "" then
+        f
+
+    else
+        let
+            highest =
+                devices
+                    |> List.filterMap (\d -> D.decodeValue (D.at [ "payback", "order" ] D.float) d.metadata |> Result.toMaybe)
+                    |> List.foldl max 0
+        in
+        set "payback_order" (String.fromInt (floor highest + 1)) f
+
+
 {-| The metadata sent on save: what the device had, with the battery-role keys
-set (or dropped when the role is off, as `undefined` is in JSON).
+set (or dropped when the role is off, as `undefined` is in JSON), and
+`payback` rewritten when the form has anything for it (else left as it was).
 -}
 metadataPayload : D.Value -> Form -> E.Value
 metadataPayload existing f =
@@ -665,8 +700,31 @@ metadataPayload existing f =
             , ( "voltageSocMap", vsoc )
             ]
 
+        writesPayback =
+            f.paybackEnabled || g "payback_price" /= "" || g "payback_date" /= ""
+
+        payback =
+            if writesPayback then
+                Just
+                    (E.object
+                        [ ( "enabled", E.bool f.paybackEnabled )
+                        , ( "price", E.float (jsParseFloat (g "payback_price") |> Maybe.withDefault 0) )
+                        , ( "purchaseDate", E.string (g "payback_date") )
+                        , ( "order", E.int (jsParseInt (g "payback_order") |> Maybe.withDefault 0) )
+                        ]
+                    )
+
+            else
+                Nothing
+
         names =
             List.map Tuple.first roleKeys
+                ++ (if writesPayback then
+                        [ "payback" ]
+
+                    else
+                        []
+                   )
 
         kept =
             D.decodeValue (D.keyValuePairs D.value) existing
@@ -674,7 +732,7 @@ metadataPayload existing f =
                 |> List.filter (\( k, _ ) -> not (List.member k names))
                 |> List.reverse
     in
-    E.object (kept ++ List.filterMap (\( k, v ) -> Maybe.map (Tuple.pair k) v) roleKeys)
+    E.object (kept ++ List.filterMap (\( k, v ) -> Maybe.map (Tuple.pair k) v) (roleKeys ++ [ ( "payback", payback ) ]))
 
 
 {-| The body of POST /api/devices or PUT /api/devices/:id.

@@ -16,6 +16,7 @@ import Pages.Devices
 import Pages.AddDevice
 import Pages.Library
 import Pages.Cameras
+import Pages.Payback
 import Pages.Rules
 import Pages.Events
 import Pages.Settings
@@ -37,6 +38,7 @@ type PageModel
     | AddDevicePage Pages.AddDevice.Model
     | LibraryPage Pages.Library.Model
     | CamerasPage Pages.Cameras.Model
+    | PaybackPage Pages.Payback.Model
     | RulesPage Pages.Rules.Model
     | EventsPage Pages.Events.Model
     | SettingsPage Pages.Settings.Model
@@ -56,6 +58,7 @@ type PageMsg
     | AddDeviceMsg Pages.AddDevice.Msg
     | LibraryMsg Pages.Library.Msg
     | CamerasMsg Pages.Cameras.Msg
+    | PaybackMsg Pages.Payback.Msg
     | RulesMsg Pages.Rules.Msg
     | EventsMsg Pages.Events.Msg
     | SettingsMsg Pages.Settings.Msg
@@ -105,6 +108,9 @@ initPage shared isTv tab =
             Cameras ->
                 Pages.Cameras.init shared |> Tuple.mapBoth CamerasPage (Cmd.map CamerasMsg)
 
+            Payback ->
+                Pages.Payback.init shared |> Tuple.mapBoth PaybackPage (Cmd.map PaybackMsg)
+
             Rules ->
                 Pages.Rules.init shared |> Tuple.mapBoth RulesPage (Cmd.map RulesMsg)
 
@@ -153,6 +159,9 @@ updatePage shared msg page =
 
         ( CamerasMsg m, CamerasPage pm ) ->
             Pages.Cameras.update shared m pm |> wrap3 CamerasPage CamerasMsg
+
+        ( PaybackMsg m, PaybackPage pm ) ->
+            Pages.Payback.update shared m pm |> wrap3 PaybackPage PaybackMsg
 
         ( RulesMsg m, RulesPage pm ) ->
             Pages.Rules.update shared m pm |> wrap3 RulesPage RulesMsg
@@ -214,6 +223,9 @@ viewPage shared page =
         CamerasPage m ->
             Html.map CamerasMsg (Pages.Cameras.view shared m)
 
+        PaybackPage m ->
+            Html.map PaybackMsg (Pages.Payback.view shared m)
+
         RulesPage m ->
             Html.map RulesMsg (Pages.Rules.view shared m)
 
@@ -266,6 +278,9 @@ subsPage shared page =
         CamerasPage m ->
             Sub.map CamerasMsg (Pages.Cameras.subscriptions shared m)
 
+        PaybackPage m ->
+            Sub.map PaybackMsg (Pages.Payback.subscriptions shared m)
+
         RulesPage m ->
             Sub.map RulesMsg (Pages.Rules.subscriptions shared m)
 
@@ -317,6 +332,9 @@ eventPage e page =
 
         CamerasPage _ ->
             Pages.Cameras.onEvent e |> Maybe.map CamerasMsg
+
+        PaybackPage _ ->
+            Pages.Payback.onEvent e |> Maybe.map PaybackMsg
 
         RulesPage _ ->
             Pages.Rules.onEvent e |> Maybe.map RulesMsg

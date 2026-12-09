@@ -31,6 +31,11 @@ encode =
     E.encode 0
 
 
+msgs : { jbdInvalid : String, paybackNeeds : String }
+msgs =
+    { jbdInvalid = "x", paybackNeeds = "needs a price and a date" }
+
+
 suite : Test
 suite =
     describe "devices"
@@ -87,7 +92,7 @@ suite =
                         f =
                             Form.empty |> Form.set "name" "P2S" |> Form.set "type" "bambu_printer" |> Form.set "bambu_host" "h" |> Form.set "bambu_serial" "s"
                     in
-                    ( Form.validate True "x" f, Form.validate False "x" f, Form.buildConnectionInfo f |> encode )
+                    ( Form.validate True msgs f, Form.validate False msgs f, Form.buildConnectionInfo f |> encode )
                         |> Expect.equal ( Just "LAN access code is required", Nothing, "{\"type\":\"bambu_lan\",\"host\":\"h\",\"serial\":\"S\"}" )
             , test "server lists split on commas and spaces" <| \_ -> Form.splitList "100.1.1.1, 192.168.86.0/24  10.0.0.1" |> Expect.equal [ "100.1.1.1", "192.168.86.0/24", "10.0.0.1" ]
             , test "a server gets the id its reports use" <|
@@ -127,6 +132,67 @@ suite =
                             Form.fromDevice (device "tuya_plug" (E.object [ ( "type", E.string "tuya_local" ), ( "deviceId", E.string "bf1" ), ( "port", E.int 7001 ) ]) E.null)
                     in
                     ( Form.get "tuya_mode" f, Form.get "tuya_port" f, Form.get "tuya_protocolVersion" f ) |> Expect.equal ( "tuya_local", "7001", "3.3" )
+            , test "a device counted for payback needs a price and a purchase date" <|
+                \_ ->
+                    let
+                        plug =
+                            Form.empty |> Form.set "name" "Plug" |> Form.set "type" "tuya_plug" |> Form.set "tuya_deviceId" "bf1"
+
+                        counted =
+                            { plug | paybackEnabled = True }
+                    in
+                    [ Form.validate False msgs plug
+                    , Form.validate False msgs counted
+                    , Form.validate False msgs (counted |> Form.set "payback_price" "350")
+                    , Form.validate False msgs (counted |> Form.set "payback_price" "0" |> Form.set "payback_date" "2026-05-10")
+                    , Form.validate False msgs (counted |> Form.set "payback_price" "350" |> Form.set "payback_date" "2026-05-10")
+                    ]
+                        |> Expect.equal [ Nothing, Just msgs.paybackNeeds, Just msgs.paybackNeeds, Just msgs.paybackNeeds, Nothing ]
+            , test "saving the payback keeps the other metadata; a blank order takes the next free position" <|
+                \_ ->
+                    let
+                        others =
+                            [ device "felicity_inverter" (E.object []) (E.object [ ( "payback", E.object [ ( "order", E.int 2 ) ] ) ])
+                            , device "tuya_plug" (E.object []) E.null
+                            ]
+
+                        empty_ =
+                            Form.empty
+
+                        f =
+                            { empty_ | paybackEnabled = True } |> Form.set "payback_price" "350" |> Form.set "payback_date" "2026-05-10"
+
+                        save form =
+                            Form.metadataPayload (E.object [ ( "floorPlan", E.int 1 ), ( "payback", E.object [ ( "enabled", E.bool False ) ] ) ]) form |> encode
+                    in
+                    ( save (Form.defaultPaybackOrder others f)
+                    , save (Form.defaultPaybackOrder others (Form.set "payback_order" "7" f))
+                    , save (Form.defaultPaybackOrder [] f)
+                    )
+                        |> Expect.equal
+                            ( "{\"floorPlan\":1,\"payback\":{\"enabled\":true,\"price\":350,\"purchaseDate\":\"2026-05-10\",\"order\":3}}"
+                            , "{\"floorPlan\":1,\"payback\":{\"enabled\":true,\"price\":350,\"purchaseDate\":\"2026-05-10\",\"order\":7}}"
+                            , "{\"floorPlan\":1,\"payback\":{\"enabled\":true,\"price\":350,\"purchaseDate\":\"2026-05-10\",\"order\":1}}"
+                            )
+            , test "a form without payback input leaves the stored payback as it was" <|
+                \_ ->
+                    Form.metadataPayload (E.object [ ( "payback", E.object [ ( "enabled", E.bool True ), ( "price", E.int 80 ) ] ) ]) Form.empty
+                        |> encode
+                        |> Expect.equal "{\"payback\":{\"enabled\":true,\"price\":80}}"
+            , test "editing reads the stored payback back into the form" <|
+                \_ ->
+                    let
+                        stored =
+                            E.object [ ( "payback", E.object [ ( "enabled", E.bool True ), ( "price", E.float 10793.6 ), ( "purchaseDate", E.string "2025-11-15" ), ( "order", E.int 2 ) ] ) ]
+
+                        f =
+                            Form.fromDevice (device "tuya_plug" (E.object []) stored)
+
+                        none =
+                            Form.fromDevice (device "tuya_plug" (E.object []) (E.object [ ( "payback", E.object [ ( "enabled", E.bool False ), ( "price", E.int 0 ), ( "purchaseDate", E.string "" ) ] ) ]))
+                    in
+                    ( ( f.paybackEnabled, Form.get "payback_price" f, Form.get "payback_date" f ), Form.get "payback_order" f, ( none.paybackEnabled, Form.get "payback_price" none, Form.get "payback_order" none ) )
+                        |> Expect.equal ( ( True, "10793.6", "2025-11-15" ), "2", ( False, "", "" ) )
             , test "parseInt semantics" <| \_ -> ( Form.jsParseInt "12abc", Form.jsParseInt "x", Form.jsParseFloat "51.2" ) |> Expect.equal ( Just 12, Nothing, Just 51.2 )
             ]
         , test "ISO times from the server" <| \_ -> Panels.isoToMillis "2026-11-04T00:00:00.000Z" |> Expect.equal (Just 1793750400000)

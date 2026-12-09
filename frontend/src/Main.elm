@@ -239,6 +239,9 @@ navGroups =
         , NavItem TvCast "tvcast" "M4 5h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1z M8 21h8 M12 17v4" "TV" "Show NunSolar on a TV"
         ]
       )
+    , ( "nav.group.finance"
+      , [ NavItem Payback "payback" "M3 17l6-6 4 4 8-8M15 7h6v6" "Payback" "Investment vs savings" ]
+      )
     , ( "nav.group.manage"
       , [ NavItem GettingStarted "getting-started" "M5 21V4m0 1h11l-2.5 4L16 13H5" "Getting started" "Connect devices · demo"
         , NavItem Devices "devices" "M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" "Devices" "Hardware setup"

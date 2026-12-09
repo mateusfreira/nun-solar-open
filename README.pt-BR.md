@@ -12,6 +12,7 @@ Um painel que roda no seu próprio servidor, para uma casa off-grid ou com energ
 - seus aparelhos, com regras de automação e alertas (Telegram, webhooks);
 - câmeras, ao vivo e com eventos;
 - painéis que você manda para a TV;
+- retorno do investimento: quanto os equipamentos custaram, quanto a casa já economizou e quando eles se pagam (pelo histórico de um inversor Felicity);
 - uma biblioteca de manuais dos equipamentos, para tirar dúvidas.
 
 * **Frontend:** [Elm](https://elm-lang.org) (`frontend/`), com uma pequena ponte em JavaScript.

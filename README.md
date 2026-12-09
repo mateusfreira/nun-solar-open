@@ -12,6 +12,7 @@ A self-hosted dashboard for an off-grid or solar home:
 - your devices, with automation rules and alerts (Telegram, webhooks);
 - cameras, live and with events;
 - dashboards you can cast to a TV;
+- payback: what your equipment cost, what the house has saved since, and when it pays for itself (from a Felicity inverter's history);
 - an equipment library you can ask questions.
 
 * **Frontend:** [Elm](https://elm-lang.org) (`frontend/`), plus a small JavaScript bridge.
