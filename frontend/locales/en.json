@@ -1108,5 +1108,18 @@
   "devices.payback.badgePaid": "💰 paid off",
   "devices.payback.badgePct": "💰 {pct}% paid",
   "devices.payback.needs": "To count it for payback, enter the price and the purchase date.",
-  "payback.missingOne": "1 day without Felicity data in this period (counted as zero)."
+  "payback.missingOne": "1 day without Felicity data in this period (counted as zero).",
+  "payback.yield": "Yield",
+  "payback.yield.perMonth": "{pct} a month",
+  "payback.yield.detail": "{day} a day · {year} a year, at the last 30 days' pace",
+  "payback.yield.none": "No investment counted yet",
+  "payback.yield.note": "Yield = what a day saved, as a % of what was invested by that day. A month adds up its days.",
+  "payback.bars": "Bars",
+  "payback.group.day": "By day",
+  "payback.group.month": "By month",
+  "payback.unit": "Unit",
+  "payback.days": "{n} days",
+  "payback.daysOne": "1 day",
+  "payback.month": "Month",
+  "payback.daysCol": "Days"
 }

@@ -9,6 +9,10 @@
 //! `felicity_chart_cache`. This never calls the Felicity cloud: days the cache does
 //! not have count as 0, and the ones inside the history are reported (`range.missingDays`).
 //!
+//! Yield: a day's saving as a % of what was invested by that day (the counted devices
+//! bought on or before it), so it reads like the return of a financial investment:
+//! per day, per month (30 days) and per year (365 days) at the last 30 days' pace.
+//!
 //! A device stores `metadata.payback = {enabled, price, purchaseDate, order, note?}`.
 //! The PATCH sets only that key and does not restart the collector.
 
@@ -274,6 +278,22 @@ pub fn allocate(mut items: Vec<Item>, days: &[DaySaving], today: &str, pace_per_
     (items, totals)
 }
 
+// ── Yield ───────────────────────────────────────────────────────────────────
+
+/// What was already invested on a day: the counted devices bought on or before it.
+pub fn invested_by(items: &[Item], date: &str) -> f64 {
+    items.iter().filter(|i| !i.purchase_date.is_empty() && i.purchase_date.as_str() <= date).map(|i| i.price).sum()
+}
+
+/// A saving as a % of the investment behind it (0 while nothing is invested).
+pub fn yield_pct(saving: f64, invested: f64) -> f64 {
+    if invested > 0.0 {
+        saving / invested * 100.0
+    } else {
+        0.0
+    }
+}
+
 // ── House consumption per day, from the cached charts ───────────────────────
 
 /// House kWh per plant|date. Past days never change, so each is worked out once.
@@ -381,7 +401,10 @@ pub fn payback_body(
         }
     }
     let (items, totals) = allocate(counted, &days, today, saved_per_day);
-    let day_json = |d: &DaySaving| json!({"date": d.date, "kwh": num(d.kwh), "value": num(d.value)});
+    let day_pct = |d: &DaySaving| yield_pct(d.value, invested_by(&items, &d.date));
+    let day_json = |d: &DaySaving| json!({"date": d.date, "kwh": num(d.kwh), "value": num(d.value), "pct": num(day_pct(d))});
+    let invested = invested_by(&items, today);
+    let pace_pct = yield_pct(saved_per_day, invested);
 
     json!({
         "currency": currency,
@@ -413,10 +436,17 @@ pub fn payback_body(
             "to": to,
             "kwh": num(in_range.iter().map(|d| d.kwh).sum()),
             "saved": num(in_range.iter().map(|d| d.value).sum()),
+            "yieldPct": num(in_range.iter().map(|d| day_pct(d)).sum()),
             "missingDays": (wanted - in_range.len() as i64).max(0),
             "perDay": in_range.iter().map(|d| day_json(d)).collect::<Vec<_>>(),
         },
         "pace30": {"kwhPerDay": num(kwh_per_day), "savedPerDay": num(saved_per_day)},
+        "yield": {
+            "invested": num(invested),
+            "dayPct": num(pace_pct),
+            "monthPct": num(pace_pct * 30.0),
+            "yearPct": num(pace_pct * 365.0),
+        },
     })
 }
 
@@ -592,7 +622,8 @@ mod tests {
         assert_eq!((&r["range"]["from"], &r["range"]["to"], &r["range"]["missingDays"]), (&json!(from), &json!(TODAY), &json!(0)));
         assert!(close(&r["range"]["kwh"], 6.0 * 24.0 + 12.0));
         assert_eq!(r["range"]["perDay"].as_array().unwrap().len(), 7);
-        assert_eq!(r["range"]["perDay"][0], json!({"date": from, "kwh": 24, "value": 12}));
+        // R$ 12 saved on a R$ 100 investment: 12% that day.
+        assert_eq!(r["range"]["perDay"][0], json!({"date": from, "kwh": 24, "value": 12, "pct": 12}));
         assert!(close(&r["pace30"]["kwhPerDay"], 24.0));
         // 12 R$/day: 100 R$ paid on the 9th counted day; the plug is not counted.
         assert_eq!(r["items"].as_array().unwrap().len(), 1);
@@ -634,6 +665,36 @@ mod tests {
         assert_eq!((&r["totals"]["investment"], &r["totals"]["saved"], &r["totals"]["forecastDate"]), (&json!(80), &json!(0), &Value::Null));
         // No history at all: nothing to be missing from.
         assert_eq!(r["range"]["missingDays"], 0);
+    }
+
+    #[test]
+    fn yield_is_the_saving_over_what_was_invested_by_that_day() {
+        let items = vec![Item::new("a", "A", "x", 1000.0, "2026-01-10", 1.0), Item::new("b", "B", "x", 3000.0, "2026-03-01", 2.0), Item::new("c", "C", "x", 500.0, "", 3.0)];
+        assert_eq!((invested_by(&items, "2026-01-09"), invested_by(&items, "2026-01-10"), invested_by(&items, "2026-02-28"), invested_by(&items, "2026-03-01")), (0.0, 1000.0, 1000.0, 4000.0));
+        assert_eq!((yield_pct(10.0, 1000.0), yield_pct(10.0, 0.0)), (1.0, 0.0));
+    }
+
+    #[test]
+    fn the_response_carries_the_yield_per_day_month_and_year_and_of_each_day() {
+        // 21 days at 24 kWh x R$ 0.50 = R$ 12 a day. A R$ 1,200 device from the start, a R$ 1,200 one bought 5 days ago.
+        let days: Vec<(String, f64)> = (0..=20).rev().map(|i| (add_days(TODAY, -i), 24.0)).collect();
+        let devices = vec![
+            device("a", "A", "tuya_plug", json!({}), json!({"payback": {"enabled": true, "price": 1200, "purchaseDate": add_days(TODAY, -30), "order": 1}})),
+            device("b", "B", "tuya_plug", json!({}), json!({"payback": {"enabled": true, "price": 1200, "purchaseDate": add_days(TODAY, -5), "order": 2}})),
+        ];
+        let from = add_days(TODAY, -9);
+        let r = payback_body(&devices, None, &days, 0.5, "R$", TODAY, Some(&from), None);
+        // The pace is over what is invested today: 12 / 2400 = 0.5% a day.
+        assert_eq!(r["yield"]["invested"], json!(2400));
+        assert!(close(&r["yield"]["dayPct"], 0.5) && close(&r["yield"]["monthPct"], 15.0) && close(&r["yield"]["yearPct"], 182.5));
+        // Each day against what was invested by then: 1% while only A was bought, 0.5% since B.
+        let per_day = r["range"]["perDay"].as_array().unwrap();
+        assert_eq!(per_day.len(), 10);
+        assert!(close(&per_day[0]["pct"], 1.0) && close(&per_day[3]["pct"], 1.0) && close(&per_day[4]["pct"], 0.5) && close(&per_day[9]["pct"], 0.5));
+        assert!(close(&r["range"]["yieldPct"], 4.0 * 1.0 + 6.0 * 0.5));
+        // Nothing counted: no yield, and no division by zero.
+        let r = payback_body(&[], None, &days, 0.5, "R$", TODAY, None, None);
+        assert_eq!((&r["yield"], &r["range"]["yieldPct"], &r["range"]["perDay"][0]["pct"]), (&json!({"invested": 0, "dayPct": 0, "monthPct": 0, "yearPct": 0}), &json!(0), &json!(0)));
     }
 
     #[test]

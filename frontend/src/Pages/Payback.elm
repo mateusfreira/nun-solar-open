@@ -7,13 +7,13 @@ period (React components/payback/PaybackPage.tsx).
 -}
 
 import Api
-import Html exposing (Html, b, button, div, h2, h3, header, i, li, ol, p, section, small, span, text, ul)
+import Html exposing (Html, b, button, div, h2, h3, header, i, li, ol, p, section, small, span, table, tbody, td, text, th, thead, tr, ul)
 import Html.Attributes exposing (attribute, class, classList, disabled, style, type_, value)
 import Html.Events exposing (onClick, onInput)
 import Http
 import Json.Decode as D
 import Json.Encode as E
-import Pages.Payback.Fmt as Fmt exposing (RangeKey(..))
+import Pages.Payback.Fmt as Fmt exposing (Group(..), RangeKey(..), Unit(..))
 import Shared exposing (Effect(..), Event, Shared, testid)
 import Svg
 import Svg.Attributes as SA
@@ -52,8 +52,10 @@ type alias Totals =
     }
 
 
-type alias Day =
-    { date : String, kwh : Float, value : Float }
+{-| The return of the investment as a rate, at the last 30 days' pace.
+-}
+type alias Yield =
+    { invested : Float, dayPct : Float, monthPct : Float, yearPct : Float }
 
 
 type alias Data =
@@ -65,9 +67,11 @@ type alias Data =
     , totals : Totals
     , rangeKwh : Float
     , rangeSaved : Float
+    , rangeYield : Float
     , missingDays : Int
-    , perDay : List Day
+    , perDay : List Fmt.Day
     , savedPerDay : Float
+    , yield : Yield
     }
 
 
@@ -76,6 +80,8 @@ type alias Model =
     , range : RangeKey
     , from : String -- the custom period
     , to : String
+    , group : Group -- the chart's bars: days or months
+    , unit : Unit -- and what they measure: money or yield
     , data : Maybe Data
     , error : Maybe String
     , busy : Maybe String
@@ -87,6 +93,8 @@ type Msg
     | SetRange RangeKey
     | SetFrom String
     | SetTo String
+    | SetGroup Group
+    | SetUnit Unit
     | Loaded String (Result Http.Error Data)
     | Retry
     | Move Int Int
@@ -155,9 +163,11 @@ dataDecoder =
             )
         |> andMap (D.oneOf [ D.at [ "range", "kwh" ] D.float, D.succeed 0 ])
         |> andMap (D.oneOf [ D.at [ "range", "saved" ] D.float, D.succeed 0 ])
+        |> andMap (D.oneOf [ D.at [ "range", "yieldPct" ] D.float, D.succeed 0 ])
         |> andMap (D.oneOf [ D.at [ "range", "missingDays" ] D.int, D.succeed 0 ])
-        |> andMap (D.oneOf [ D.at [ "range", "perDay" ] (D.list (D.map3 Day (D.field "date" D.string) (num "kwh") (num "value"))), D.succeed [] ])
+        |> andMap (D.oneOf [ D.at [ "range", "perDay" ] (D.list (D.map4 Fmt.Day (D.field "date" D.string) (num "kwh") (num "value") (num "pct"))), D.succeed [] ])
         |> andMap (D.oneOf [ D.at [ "pace30", "savedPerDay" ] D.float, D.succeed 0 ])
+        |> andMap (D.oneOf [ D.field "yield" (D.map4 Yield (num "invested") (num "dayPct") (num "monthPct") (num "yearPct")), D.succeed (Yield 0 0 0 0) ])
 
 
 
@@ -166,7 +176,7 @@ dataDecoder =
 
 init : Shared -> ( Model, Cmd Msg )
 init _ =
-    ( { today = "", range = D30, from = "", to = "", data = Nothing, error = Nothing, busy = Nothing }
+    ( { today = "", range = D30, from = "", to = "", group = ByDay, unit = Money, data = Nothing, error = Nothing, busy = Nothing }
     , Task.perform GotToday (Task.map2 Fmt.localDate Time.here Time.now)
     )
 
@@ -263,6 +273,12 @@ update _ msg model =
 
             else
                 load { model | to = v }
+
+        SetGroup g ->
+            ( { model | group = g }, Cmd.none, [] )
+
+        SetUnit u ->
+            ( { model | unit = u }, Cmd.none, [] )
 
         Loaded url result ->
             if url /= currentQuery model then
@@ -433,6 +449,28 @@ viewData shared model data =
                         )
                     ]
                 ]
+            , card False
+                (t "yield")
+                (b [ testid "payback-yield" ]
+                    [ text
+                        (if data.yield.invested > 0 then
+                            tv "yield.perMonth" [ ( "pct", Fmt.pct data.yield.monthPct ) ]
+
+                         else
+                            "—"
+                        )
+                    ]
+                )
+                [ small [ testid "payback-yield-detail" ]
+                    [ text
+                        (if data.yield.invested > 0 then
+                            tv "yield.detail" [ ( "day", Fmt.pct data.yield.dayPct ), ( "year", Fmt.pct data.yield.yearPct ) ]
+
+                         else
+                            t "yield.none"
+                        )
+                    ]
+                ]
             ]
         , section [ class "pb-range", testid "payback-range" ]
             (List.concat
@@ -488,10 +526,42 @@ viewData shared model data =
                                     )
                                 ]
                             ]
+                        , div [] [ span [] [ text (t "yield") ], b [ testid "payback-range-yield" ] [ text (Fmt.pct data.rangeYield) ] ]
                         ]
                   ]
                 , if days > 0 then
-                    [ chart shared data ]
+                    [ div [ class "pb-chart-controls" ]
+                        [ segmented (t "bars")
+                            (\g -> "payback-group-" ++ Fmt.groupId g)
+                            (\g -> t ("group." ++ Fmt.groupId g))
+                            SetGroup
+                            model.group
+                            [ ByDay, ByMonth ]
+                        , segmented (t "unit")
+                            (\u -> "payback-unit-" ++ Fmt.unitId u)
+                            (\u ->
+                                if u == Money then
+                                    data.currency
+
+                                else
+                                    "%"
+                            )
+                            SetUnit
+                            model.unit
+                            [ Money, Percent ]
+                        ]
+                    , chart shared model data
+                    ]
+
+                  else
+                    []
+                , if days > 0 && model.group == ByMonth then
+                    [ monthsTable shared data ]
+
+                  else
+                    []
+                , if days > 0 && model.unit == Percent then
+                    [ p [ class "pb-note", testid "payback-yield-note" ] [ text (t "yield.note") ] ]
 
                   else
                     []
@@ -591,22 +661,95 @@ viewData shared model data =
         ]
 
 
-{-| The money saved on each day of the period, as bars (hover a bar for its day).
+{-| The months of the period with their numbers: what the bars show, to read exactly.
 -}
-chart : Shared -> Data -> Html Msg
-chart shared data =
+monthsTable : Shared -> Data -> Html Msg
+monthsTable shared data =
+    let
+        t k =
+            Shared.t shared ("payback." ++ k)
+
+        right =
+            class "pb-num"
+    in
+    table [ class "pb-months", testid "payback-months" ]
+        [ thead []
+            [ tr []
+                [ th [] [ text (t "month") ]
+                , th [ right ] [ text (t "daysCol") ]
+                , th [ right ] [ text (t "savedRange") ]
+                , th [ right ] [ text (t "yield") ]
+                ]
+            ]
+        , tbody []
+            (List.map
+                (\bar ->
+                    tr [ testid "payback-month-row", attribute "data-key" bar.key ]
+                        [ td [] [ text (Fmt.barLabel shared.i18n.locale bar.key) ]
+                        , td [ right ] [ text (String.fromInt bar.days) ]
+                        , td [ right ] [ text (Fmt.money data.currency bar.value) ]
+                        , td [ right ] [ text (Fmt.pct bar.pct) ]
+                        ]
+                )
+                (Fmt.bars ByMonth data.perDay)
+            )
+        ]
+
+
+{-| One choice among a few, as a row of buttons (a radio group).
+-}
+segmented : String -> (a -> String) -> (a -> String) -> (a -> Msg) -> a -> List a -> Html Msg
+segmented name tid label pick current options =
+    div [ class "pb-ranges", attribute "role" "radiogroup", attribute "aria-label" name ]
+        (List.map
+            (\option ->
+                button
+                    [ type_ "button"
+                    , attribute "role" "radio"
+                    , attribute "aria-checked"
+                        (if option == current then
+                            "true"
+
+                         else
+                            "false"
+                        )
+                    , classList [ ( "is-active", option == current ) ]
+                    , testid (tid option)
+                    , onClick (pick option)
+                    ]
+                    [ text (label option) ]
+            )
+            options
+        )
+
+
+{-| The period as bars, one per day or per month: the money saved, or the yield
+(that saving as a % of the investment). Hover a bar for its numbers.
+-}
+chart : Shared -> Model -> Data -> Html Msg
+chart shared model data =
     let
         money =
             Fmt.money data.currency
 
-        day =
-            Fmt.fmtDate shared.i18n.locale
+        label =
+            Fmt.barLabel shared.i18n.locale
+
+        all =
+            Fmt.bars model.group data.perDay
 
         n =
-            List.length data.perDay
+            List.length all
+
+        measure bar =
+            if model.unit == Percent then
+                bar.pct
+
+            else
+                bar.value
 
         top =
-            data.perDay |> List.map .value |> List.maximum |> Maybe.withDefault 0 |> max 0.01
+            all |> List.map measure |> List.maximum |> Maybe.withDefault 0 |> max 0.0001
 
         ( w, h ) =
             ( 600, 160 )
@@ -617,12 +760,44 @@ chart shared data =
         barWidth =
             max 0.5 (slot * 0.8)
 
+        -- A few wide bars: each one carries its value above and its name below.
+        labeled =
+            Fmt.labelsFit shared.width n
+
+        -- Room above the tallest bar for its value.
+        room =
+            if labeled then
+                0.86
+
+            else
+                1
+
+        heightOf bar =
+            max 0 (measure bar / top) * h * room
+
+        short bar =
+            if model.unit == Percent then
+                Fmt.pct bar.pct
+
+            else
+                Fmt.moneyShort data.currency bar.value
+
+        daysText bar =
+            if model.group == ByDay then
+                ""
+
+            else if bar.days == 1 then
+                " · " ++ Shared.t shared "payback.daysOne"
+
+            else
+                " · " ++ Shared.tv shared "payback.days" [ ( "n", String.fromInt bar.days ) ]
+
         bars =
             List.indexedMap
-                (\index d ->
+                (\index bar ->
                     let
                         height =
-                            max 0 (d.value / top) * h
+                            heightOf bar
                     in
                     Svg.rect
                         [ SA.x (String.fromFloat (toFloat index * slot + (slot - barWidth) / 2))
@@ -630,23 +805,67 @@ chart shared data =
                         , SA.width (String.fromFloat barWidth)
                         , SA.height (String.fromFloat height)
                         , SA.fill "#22c55e"
+                        , attribute "data-key" bar.key
                         ]
-                        [ Svg.title [] [ Svg.text (day (Just d.date) ++ ": " ++ money d.value ++ " · " ++ Fmt.kwhText d.kwh) ] ]
+                        [ Svg.title [] [ Svg.text (label bar.key ++ ": " ++ money bar.value ++ " · " ++ Fmt.pct bar.pct ++ " · " ++ Fmt.kwhText bar.kwh ++ daysText bar) ] ]
                 )
-                data.perDay
+                all
 
         edge pick =
-            pick data.perDay |> Maybe.map (\d -> day (Just d.date)) |> Maybe.withDefault ""
+            pick all |> Maybe.map (\bar -> label bar.key) |> Maybe.withDefault ""
+
+        topText =
+            if model.unit == Percent then
+                Fmt.pct top
+
+            else
+                money top
     in
-    div [ class "pb-chart", testid "payback-chart", attribute "data-days" (String.fromInt n) ]
-        [ div [ class "pb-chart-top" ] [ text (money top) ]
-        , Svg.svg
-            [ SA.viewBox ("0 0 " ++ String.fromFloat w ++ " " ++ String.fromFloat h)
-            , SA.preserveAspectRatio "none"
-            , SA.class "pb-chart-bars"
-            , attribute "role" "img"
-            , attribute "aria-label" (Shared.t shared "payback.savingsIn")
-            ]
-            bars
-        , div [ class "pb-chart-days" ] [ span [] [ text (edge List.head) ], span [] [ text (edge (List.reverse >> List.head)) ] ]
+    div
+        [ class "pb-chart"
+        , testid "payback-chart"
+        , attribute "data-days" (String.fromInt (List.length data.perDay))
+        , attribute "data-bars" (String.fromInt n)
+        , attribute "data-group" (Fmt.groupId model.group)
+        , attribute "data-unit" (Fmt.unitId model.unit)
+        , attribute "data-top" topText
+        ]
+        [ if labeled then
+            text ""
+
+          else
+            div [ class "pb-chart-top" ] [ text topText ]
+        , div [ class "pb-chart-plot" ]
+            (Svg.svg
+                [ SA.viewBox ("0 0 " ++ String.fromFloat w ++ " " ++ String.fromFloat h)
+                , SA.preserveAspectRatio "none"
+                , SA.class "pb-chart-bars"
+                , attribute "role" "img"
+                , attribute "aria-label" (Shared.t shared "payback.savingsIn")
+                ]
+                bars
+                :: (if labeled then
+                        List.indexedMap
+                            (\index bar ->
+                                span
+                                    [ class "pb-chart-value"
+                                    , testid "payback-bar-value"
+                                    , attribute "data-key" bar.key
+                                    , style "left" (String.fromFloat ((toFloat index + 0.5) / toFloat n * 100) ++ "%")
+                                    , style "bottom" (String.fromFloat (heightOf bar / h * 100) ++ "%")
+                                    ]
+                                    [ text (short bar) ]
+                            )
+                            all
+
+                    else
+                        []
+                   )
+            )
+        , if labeled then
+            div [ class "pb-chart-axis" ]
+                (List.map (\bar -> span [ testid "payback-bar-label", Html.Attributes.title (label bar.key) ] [ text (Fmt.barShort shared.i18n.locale bar.key) ]) all)
+
+          else
+            div [ class "pb-chart-days" ] [ span [] [ text (edge List.head) ], span [] [ text (edge (List.reverse >> List.head)) ] ]
         ]

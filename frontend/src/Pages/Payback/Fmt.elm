@@ -1,15 +1,27 @@
 module Pages.Payback.Fmt exposing
-    ( RangeKey(..)
+    ( Bar
+    , Day
+    , Group(..)
+    , RangeKey(..)
+    , Unit(..)
     , Window
+    , barLabel
+    , barShort
+    , bars
     , daysBefore
     , fmtDate
+    , groupId
     , kwhText
+    , labelsFit
     , localDate
     , money
+    , moneyShort
+    , pct
     , query
     , rangeId
     , rangeKeys
     , rangeWindow
+    , unitId
     )
 
 {-| Texts and dates of the Payback page (React PaybackPage + utils/format-money).
@@ -52,6 +64,60 @@ money currency v =
                 ""
     in
     currency ++ " " ++ sign ++ grouped (cents // 100) ++ "," ++ String.padLeft 2 '0' (String.fromInt (modBy 100 cents))
+
+
+{-| "R$ 480": whole money, for the small labels above the chart's bars.
+-}
+moneyShort : String -> Float -> String
+moneyShort currency v =
+    let
+        whole =
+            round (abs v)
+
+        sign =
+            if v < 0 && whole > 0 then
+                "-"
+
+            else
+                ""
+    in
+    currency ++ " " ++ sign ++ grouped whole
+
+
+{-| "1,41%": the decimal comma of the money. Small rates keep more decimals
+("0,047%" a day), big ones fewer ("17,1%" a year).
+-}
+pct : Float -> String
+pct v =
+    let
+        decimals =
+            if abs v >= 10 then
+                1
+
+            else if abs v >= 1 then
+                2
+
+            else
+                3
+
+        scale =
+            10 ^ decimals
+
+        scaled =
+            round (abs v * toFloat scale)
+
+        sign =
+            if v < 0 then
+                "-"
+
+            else
+                ""
+    in
+    if scaled == 0 then
+        "0%"
+
+    else
+        sign ++ grouped (scaled // scale) ++ "," ++ String.padLeft decimals '0' (String.fromInt (modBy scale scaled)) ++ "%"
 
 
 {-| Whole kWh from 100 on ("11.176 kWh"), one decimal below ("20.0 kWh").
@@ -105,6 +171,159 @@ fmtDate locale date =
 pad : Int -> String
 pad n =
     String.padLeft 2 '0' (String.fromInt n)
+
+
+
+-- THE CHART'S BARS
+
+
+{-| One day of the period: the house consumption, the money it saved, and that
+saving as a % of what was invested by then.
+-}
+type alias Day =
+    { date : String, kwh : Float, value : Float, pct : Float }
+
+
+{-| A bar of the chart: one day ("2026-03-14") or one month ("2026-03") of days added up.
+-}
+type alias Bar =
+    { key : String, days : Int, kwh : Float, value : Float, pct : Float }
+
+
+type Group
+    = ByDay
+    | ByMonth
+
+
+groupId : Group -> String
+groupId g =
+    case g of
+        ByDay ->
+            "day"
+
+        ByMonth ->
+            "month"
+
+
+{-| What the bars measure: the money saved or the yield (% of the investment).
+-}
+type Unit
+    = Money
+    | Percent
+
+
+unitId : Unit -> String
+unitId u =
+    case u of
+        Money ->
+            "money"
+
+        Percent ->
+            "pct"
+
+
+{-| The days as bars, in the same order. A month adds up its days: the yields too,
+since each day's % is already over what was invested that day.
+-}
+bars : Group -> List Day -> List Bar
+bars group days =
+    let
+        one d =
+            { key = d.date, days = 1, kwh = d.kwh, value = d.value, pct = d.pct }
+
+        join d acc =
+            case acc of
+                next :: rest ->
+                    if next.key == String.left 7 d.date then
+                        { next | days = next.days + 1, kwh = next.kwh + d.kwh, value = next.value + d.value, pct = next.pct + d.pct } :: rest
+
+                    else
+                        month d :: acc
+
+                [] ->
+                    [ month d ]
+
+        month d =
+            let
+                bar =
+                    one d
+            in
+            { bar | key = String.left 7 d.date }
+    in
+    case group of
+        ByDay ->
+            List.map one days
+
+        ByMonth ->
+            List.foldr join [] days
+
+
+{-| Whether each bar can carry its value above it: a few bars, each wide enough
+for a text like "0,394%". The chart's width is told from the window's (the page
+is at most 1100 px wide, beside a 220 px sidebar that is a narrow rail on phones).
+-}
+labelsFit : Int -> Int -> Bool
+labelsFit windowWidth n =
+    let
+        chartWidth =
+            if windowWidth <= 768 then
+                windowWidth - 92
+
+            else
+                min 1070 (windowWidth - 298)
+    in
+    n > 0 && n <= 13 && chartWidth // n >= 38
+
+
+{-| A bar's name: its day, or its month as 3/2026 (en) and 03/2026 (pt).
+-}
+barLabel : Locale -> String -> String
+barLabel locale key =
+    if String.length key /= 7 then
+        fmtDate locale (Just key)
+
+    else
+        case ( String.toInt (String.left 4 key), String.toInt (String.slice 5 7 key) ) of
+            ( Just y, Just m ) ->
+                case locale of
+                    PtBR ->
+                        pad m ++ "/" ++ String.fromInt y
+
+                    En ->
+                        String.fromInt m ++ "/" ++ String.fromInt y
+
+            _ ->
+                key
+
+
+{-| A bar's name under it, short: the day without its year (3/14, 14/03) or the
+month with a two-digit year (3/26, 03/26).
+-}
+barShort : Locale -> String -> String
+barShort locale key =
+    let
+        part from to =
+            String.toInt (String.slice from to key)
+    in
+    case ( String.length key, part 5 7, part 8 10 ) of
+        ( 10, Just m, Just d ) ->
+            case locale of
+                PtBR ->
+                    pad d ++ "/" ++ pad m
+
+                En ->
+                    String.fromInt m ++ "/" ++ String.fromInt d
+
+        ( 7, Just m, _ ) ->
+            case locale of
+                PtBR ->
+                    pad m ++ "/" ++ String.slice 2 4 key
+
+                En ->
+                    String.fromInt m ++ "/" ++ String.slice 2 4 key
+
+        _ ->
+            key
 
 
 {-| The calendar date of an instant where the browser is (YYYY-MM-DD).

@@ -1108,5 +1108,18 @@
   "devices.payback.badgePaid": "💰 pago",
   "devices.payback.badgePct": "💰 {pct}% pago",
   "devices.payback.needs": "Para contar no retorno, informe o preço e a data da compra.",
-  "payback.missingOne": "1 dia sem dados do Felicity neste período (contado como zero)."
+  "payback.missingOne": "1 dia sem dados do Felicity neste período (contado como zero).",
+  "payback.yield": "Rendimento",
+  "payback.yield.perMonth": "{pct} ao mês",
+  "payback.yield.detail": "{day} ao dia · {year} ao ano, no ritmo dos últimos 30 dias",
+  "payback.yield.none": "Nenhum investimento contado ainda",
+  "payback.yield.note": "Rendimento = o que o dia economizou, em % do que já estava investido naquele dia. O mês soma os seus dias.",
+  "payback.bars": "Barras",
+  "payback.group.day": "Por dia",
+  "payback.group.month": "Por mês",
+  "payback.unit": "Unidade",
+  "payback.days": "{n} dias",
+  "payback.daysOne": "1 dia",
+  "payback.month": "Mês",
+  "payback.daysCol": "Dias"
 }
