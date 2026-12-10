@@ -48,6 +48,8 @@ suite =
                         |> Expect.equal "Printing 45% · 1 h 20 left · layer 120/300"
             , test "server on battery" <| \_ -> statusText "server" [ ( "battery_level", 74 ), ( "on_ac", 0 ), ( "charging", 0 ) ] |> Expect.equal "Battery 74% · ON BATTERY"
             , test "AC off shows the room" <| \_ -> statusText "tcl_ac" [ ( "ac_power", 0 ), ( "ac_room_temp", 27 ) ] |> Expect.equal "Off · room 27°C"
+            , test "an AC that dropped off its cloud is Offline, not the last values it sent" <| \_ -> statusText "tcl_ac" [ ( "ac_online", 0 ), ( "ac_power", 0 ), ( "ac_room_temp", 26 ) ] |> Expect.equal "Offline"
+            , test "an online AC shows what it is doing" <| \_ -> statusText "tcl_ac" [ ( "ac_online", 1 ), ( "ac_power", 1 ), ( "ac_mode", 1 ), ( "ac_set_temp", 23 ), ( "ac_room_temp", 25 ) ] |> Expect.equal "Cool 23°C · room 25°C"
             , test "camera with eggs" <| \_ -> statusText "intelbras_camera" [ ( "camera_online", 1 ), ( "egg_count", 4 ) ] |> Expect.equal "Online · 4 eggs"
             , test "SRNE load and PV" <| \_ -> statusText "srne_controller" [ ( "load_state", 1 ), ( "pv_power", 120 ) ] |> Expect.equal "Load on · PV 120 W"
             , test "stale readings are no data" <| \_ -> (DA.deviceStatus "tuya_plug" (reads [ ( "switch_state", 1 ) ]) (1000 + 46 * 60000) Nothing).text |> Expect.equal "No data"
@@ -57,6 +59,13 @@ suite =
             [ test "plug toggles switch_1" <| \_ -> DA.deviceToggle "tuya_plug" (reads [ ( "switch_state", 1 ) ]) |> Maybe.andThen .isOn |> Expect.equal (Just True)
             , test "sensor has no switch" <| \_ -> DA.deviceToggle "tuya_switch" (reads [ ( "water_level", 3 ) ]) |> Expect.equal Nothing
             , test "AC temperature buttons" <| \_ -> DA.deviceActions "tcl_ac" (reads [ ( "ac_set_temp", 24 ) ]) |> List.map .label |> Expect.equal [ "− 23°", "+ 25°" ]
+            , test "an offline AC has no switch and no temperature buttons" <|
+                \_ ->
+                    ( DA.deviceToggle "tcl_ac" (reads [ ( "ac_online", 0 ), ( "ac_power", 0 ) ]) |> Maybe.map .what
+                    , DA.deviceActions "tcl_ac" (reads [ ( "ac_online", 0 ), ( "ac_set_temp", 26 ) ]) |> List.map .label
+                    )
+                        |> Expect.equal ( Nothing, [] )
+            , test "an online AC keeps its switch" <| \_ -> DA.deviceToggle "tcl_ac" (reads [ ( "ac_online", 1 ), ( "ac_power", 1 ) ]) |> Maybe.andThen .isOn |> Expect.equal (Just True)
             , test "a camera called anything is a camera" <| \_ -> DA.deviceIcon "Galinheiro" "intelbras_camera" |> Expect.equal "📷"
             , test "generic types go by name" <| \_ -> ( DA.deviceIcon "Starlink" "tuya_plug", DA.deviceIcon "Nível de Água" "tuya_sensor", DA.deviceIcon "Thing" "tuya_plug" ) |> Expect.equal ( "📶", "💧", "🔌" )
             , test "per-inverter metric labels" <| \_ -> ( DA.metricLabel "inverter_temperature_2", DA.prettyMetric "inverter_temperature_2", DA.prettyMetric "tuya_mini_set" ) |> Expect.equal ( "Inverter Temp (C) — inverter 2", "Inverter Temp — inverter 2", "mini set" )

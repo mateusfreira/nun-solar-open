@@ -82,16 +82,60 @@ fn s(v: &Value, keys: &[&str]) -> Option<String> {
     })
 }
 
+/// How long one device list answers "is this AC online?" for every collector.
+pub const ONLINE_TTL_MS: i64 = 5 * 60_000;
+/// After a failed device list, how long until the next try.
+pub const ONLINE_RETRY_MS: i64 = 60_000;
+
+/// A `get_things` entry's online flag (1/0, "1"/"0", true/false); absent or unreadable = unknown.
+pub fn online_flag(d: &Value) -> Option<bool> {
+    match d.get("isOnline").filter(|v| !v.is_null()).or_else(|| d.get("is_online")) {
+        Some(Value::Number(n)) => n.as_f64().map(|x| x == 1.0),
+        Some(Value::String(x)) => x.trim().parse::<f64>().ok().map(|x| x == 1.0),
+        Some(Value::Bool(b)) => Some(*b),
+        _ => None,
+    }
+}
+
+/// Which ACs the TCL cloud lists as connected, as of the last device list.
+///
+/// The shadow keeps the last values of a unit that dropped off (no power, no Wi-Fi),
+/// so reading it cannot tell a live AC from a dead one: this can. One list answers for
+/// every AC of the account for ONLINE_TTL_MS; when it fails the last known answer
+/// stands and the next try waits ONLINE_RETRY_MS.
+#[derive(Debug, Default)]
+pub struct OnlineCache {
+    known: HashMap<String, bool>,
+    due_at: i64,
+}
+
+impl OnlineCache {
+    pub fn is_due(&self, now: i64) -> bool {
+        now >= self.due_at
+    }
+
+    pub fn loaded(&mut self, things: &[Value], now: i64) {
+        self.known = things
+            .iter()
+            .filter_map(|d| Some((s(d, &["deviceId", "device_id"])?, online_flag(d)?)))
+            .collect();
+        self.due_at = now + ONLINE_TTL_MS;
+    }
+
+    pub fn failed(&mut self, now: i64) {
+        self.due_at = now + ONLINE_RETRY_MS;
+    }
+
+    /// `None` = not known (no list yet, the AC is not in it, or it has no flag).
+    pub fn get(&self, device_id: &str) -> Option<bool> {
+        self.known.get(device_id).copied()
+    }
+}
+
 /// One `get_things` entry → a device.
 pub fn parse_device(d: &Value) -> Option<TclDevice> {
     let device_id = s(d, &["deviceId", "device_id"])?;
-    let online = d.get("isOnline").filter(|v| !v.is_null()).or_else(|| d.get("is_online"));
-    let is_online = match online {
-        Some(Value::Number(n)) => n.as_f64() == Some(1.0),
-        Some(Value::String(x)) => x.trim().parse::<f64>().ok() == Some(1.0),
-        Some(Value::Bool(b)) => *b,
-        _ => false,
-    };
+    let is_online = online_flag(d).unwrap_or(false);
     Some(TclDevice {
         name: s(d, &["nickName", "nick_name", "deviceName", "device_name"]).unwrap_or_else(|| device_id.clone()),
         category: s(d, &["category"]),
@@ -124,6 +168,7 @@ pub struct TclClient {
     password: String,
     http: reqwest::Client,
     session: tokio::sync::Mutex<Session>,
+    online: tokio::sync::Mutex<OnlineCache>,
 }
 
 async fn post_json(http: &reqwest::Client, url: &str, body: &Value, headers: &[(&str, &str)]) -> anyhow::Result<Value> {
@@ -152,6 +197,7 @@ impl TclClient {
             password: password.into(),
             http: nunsolar_collector_common::http_client(Duration::from_secs(20)),
             session: tokio::sync::Mutex::new(Session::default()),
+            online: tokio::sync::Mutex::new(OnlineCache::default()),
         }
     }
 
@@ -258,6 +304,28 @@ impl TclClient {
     }
 
     pub async fn list_devices(&self) -> anyhow::Result<Vec<TclDevice>> {
+        Ok(self.things().await?.iter().filter_map(parse_device).collect())
+    }
+
+    /// Whether the AC is connected to the TCL cloud (`None` = not known). Never fails:
+    /// see [`OnlineCache`]. Collectors polling at the same moment share one request.
+    pub async fn is_online(&self, device_id: &str) -> Option<bool> {
+        let mut cache = self.online.lock().await;
+        let now = nunsolar_core::now_ms();
+        if cache.is_due(now) {
+            match self.things().await {
+                Ok(things) => cache.loaded(&things, now),
+                Err(e) => {
+                    cache.failed(now);
+                    tracing::warn!("TCL device list failed, keeping the last known online state: {e:#}");
+                }
+            }
+        }
+        cache.get(device_id)
+    }
+
+    /// The raw `get_things` entries.
+    async fn things(&self) -> anyhow::Result<Vec<Value>> {
         let (b, device_url) = self.ensure_session(false).await?;
         let ts = nunsolar_core::now_ms().to_string();
         let n = nonce(16);
@@ -279,7 +347,7 @@ impl TclClient {
             ],
         )
         .await?;
-        Ok(j.get("data").and_then(Value::as_array).map(|a| a.iter().filter_map(parse_device).collect()).unwrap_or_default())
+        Ok(j.get("data").and_then(Value::as_array).cloned().unwrap_or_default())
     }
 
     async fn iot(&self, b: &Bundle, method: &str, path: &str, query: &[(String, String)], payload: Vec<u8>) -> anyhow::Result<Vec<u8>> {
@@ -413,6 +481,52 @@ mod tests {
         let d = parse_device(&json!({"deviceId":"X","isOnline":0})).unwrap();
         assert_eq!((d.name.as_str(), d.is_online), ("X", false));
         assert!(parse_device(&json!({"name":"no id"})).is_none());
+    }
+
+    #[test]
+    fn the_online_flag_is_unknown_never_offline_when_the_cloud_did_not_say() {
+        for yes in [json!({"isOnline":1}), json!({"is_online":"1"}), json!({"isOnline":true}), json!({"isOnline":null,"is_online":1})] {
+            assert_eq!(online_flag(&yes), Some(true), "{yes}");
+        }
+        for no in [json!({"isOnline":0}), json!({"is_online":"0"}), json!({"isOnline":false})] {
+            assert_eq!(online_flag(&no), Some(false), "{no}");
+        }
+        for nothing in [json!({}), json!({"isOnline":null}), json!({"isOnline":""}), json!({"isOnline":"abc"}), json!({"isOnline":{}})] {
+            assert_eq!(online_flag(&nothing), None, "{nothing}");
+        }
+    }
+
+    #[test]
+    fn one_device_list_answers_for_every_ac_for_five_minutes() {
+        let t0 = 1_800_000_000_000;
+        let mut c = OnlineCache::default();
+        assert!(c.is_due(t0));
+        assert_eq!(c.get("bedroom"), None);
+        c.loaded(&[json!({"deviceId":"bedroom","isOnline":0}), json!({"device_id":"office","is_online":"1"}), json!({"deviceId":"garage"})], t0);
+        assert_eq!((c.get("bedroom"), c.get("office")), (Some(false), Some(true)));
+        // no flag, or not in the list at all: not known
+        assert_eq!((c.get("garage"), c.get("attic")), (None, None));
+        assert!(!c.is_due(t0 + ONLINE_TTL_MS - 1));
+        assert!(c.is_due(t0 + ONLINE_TTL_MS));
+        // the AC comes back
+        c.loaded(&[json!({"deviceId":"bedroom","isOnline":1})], t0 + ONLINE_TTL_MS);
+        assert_eq!(c.get("bedroom"), Some(true));
+    }
+
+    #[test]
+    fn a_failed_list_keeps_the_last_answer_and_is_retried_a_minute_later() {
+        let t0 = 1_800_000_000_000;
+        let mut c = OnlineCache::default();
+        c.loaded(&[json!({"deviceId":"bedroom","isOnline":0})], t0);
+        let failed_at = t0 + ONLINE_TTL_MS;
+        c.failed(failed_at);
+        assert_eq!(c.get("bedroom"), Some(false));
+        assert!(!c.is_due(failed_at + ONLINE_RETRY_MS - 1));
+        assert!(c.is_due(failed_at + ONLINE_RETRY_MS));
+        // before any list succeeded there is nothing to keep
+        let mut never = OnlineCache::default();
+        never.failed(t0);
+        assert_eq!(never.get("bedroom"), None);
     }
 
     #[test]

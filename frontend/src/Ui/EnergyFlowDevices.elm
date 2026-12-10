@@ -76,7 +76,12 @@ deviceToggle kind r =
         sw "switch_1" (E.bool False) (E.bool True) "power" "switch_state" (\s -> s == 1)
 
     else if kind == "tcl_ac" then
-        sw "power" (E.bool False) (E.bool True) "power" "ac_power" (\s -> s == 1)
+        -- Dropped off its cloud (ac_online = 0): a command cannot reach it, so there is nothing to switch.
+        if v r "ac_online" == Just 0 then
+            Nothing
+
+        else
+            sw "power" (E.bool False) (E.bool True) "power" "ac_power" (\s -> s == 1)
 
     else if kind == "bambu_printer" then
         sw "light" (E.bool False) (E.bool True) "light" "chamber_light" (\s -> s == 1)
@@ -123,7 +128,13 @@ deviceActions kind r =
             ]
 
     else if kind == "tcl_ac" then
-        case v r "ac_set_temp" of
+        case
+            if v r "ac_online" == Just 0 then
+                Nothing
+
+            else
+                v r "ac_set_temp"
+        of
             Nothing ->
                 []
 
@@ -274,7 +285,11 @@ deviceStatus kind r now switchOverride =
             room =
                 val "ac_room_temp" |> Maybe.map (\x -> " · room " ++ rnd x ++ "°C") |> Maybe.withDefault ""
         in
-        if not on then
+        if val "ac_online" == Just 0 then
+            -- its last power/temperature values are old, so they are not shown
+            ( "off", "Offline" )
+
+        else if not on then
             ( "off", "Off" ++ room )
 
         else

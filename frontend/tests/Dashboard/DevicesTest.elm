@@ -53,6 +53,28 @@ suite =
                         [ ( Idle, "Online · 4 eggs" ), ( Off, "Off · room 27°C" ), ( On, "Cool 24°C · room 27°C" ), ( Idle, "64% · 242 km" ), ( On, "800 W · stage 62°C" ) ]
         , test "SRNE: latched stop-charging fault" <|
             \_ -> Dev.deviceStatus "srne_controller" (reads [ ( "battery_voltage", 25 ), ( "fault_bits", 67108864 ) ]) now Nothing |> Expect.equal ( Off, "⚠ Stuck — not charging (restart it)" )
+        , test "an AC that dropped off its cloud: Offline, no switch, no temperature actions" <|
+            \_ ->
+                let
+                    offline =
+                        reads [ ( "ac_online", 0 ), ( "ac_power", 0 ), ( "ac_set_temp", 26 ), ( "ac_mode", 1 ), ( "ac_room_temp", 26 ) ]
+                in
+                ( Dev.deviceStatus "tcl_ac" offline now Nothing
+                , Dev.deviceToggle "tcl_ac" offline |> Maybe.map .what
+                , Dev.deviceActions "tcl_ac" offline |> List.map .key
+                )
+                    |> Expect.equal ( ( Off, "Offline" ), Nothing, [] )
+        , test "an online AC keeps its status, switch and temperature actions" <|
+            \_ ->
+                let
+                    online =
+                        reads [ ( "ac_online", 1 ), ( "ac_power", 1 ), ( "ac_set_temp", 23 ), ( "ac_mode", 1 ), ( "ac_room_temp", 25 ) ]
+                in
+                ( Dev.deviceStatus "tcl_ac" online now Nothing
+                , Dev.deviceToggle "tcl_ac" online |> Maybe.map .what
+                , Dev.deviceActions "tcl_ac" online |> List.map .key
+                )
+                    |> Expect.equal ( ( On, "Cool 23°C · room 25°C" ), Just "power", [ "temp-down", "temp-up" ] )
         , test "AC temperature actions" <|
             \_ -> Dev.deviceActions "tcl_ac" (reads [ ( "ac_set_temp", 24 ) ]) |> List.map (\a -> ( a.key, a.label )) |> Expect.equal [ ( "temp-down", "− 23°" ), ( "temp-up", "+ 25°" ) ]
         , test "toggles" <|

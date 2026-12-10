@@ -97,6 +97,17 @@ hasSettingsPanel t =
     t == "ecoflow_delta" || t == "srne_controller"
 
 
+{-| The AC's target temperature for its − / + buttons; none while it is offline.
+-}
+acSetTemp : Maybe Float -> Maybe Float -> Maybe Float
+acSetTemp online set =
+    if online == Just 0 then
+        Nothing
+
+    else
+        set
+
+
 {-| The main on/off of a device, when it has one.
 -}
 deviceToggle : String -> Reads -> Maybe Toggle
@@ -109,7 +120,12 @@ deviceToggle t r =
         Just { isOn = state "switch_state" (\s -> s == 1), on = [ cmd "switch_1" True ], off = [ cmd "switch_1" False ], what = "power" }
 
     else if t == "tcl_ac" then
-        Just { isOn = state "ac_power" (\s -> s == 1), on = [ cmd "power" True ], off = [ cmd "power" False ], what = "power" }
+        -- Dropped off its cloud (ac_online = 0): a command cannot reach it, so there is nothing to switch.
+        if val "ac_online" r == Just 0 then
+            Nothing
+
+        else
+            Just { isOn = state "ac_power" (\s -> s == 1), on = [ cmd "power" True ], off = [ cmd "power" False ], what = "power" }
 
     else if t == "bambu_printer" then
         Just { isOn = state "chamber_light" (\s -> s == 1), on = [ cmd "light" True ], off = [ cmd "light" False ], what = "light" }
@@ -154,7 +170,7 @@ deviceActions t r =
             ]
 
     else if t == "tcl_ac" then
-        case val "ac_set_temp" r of
+        case acSetTemp (val "ac_online" r) (val "ac_set_temp" r) of
             Nothing ->
                 []
 
@@ -356,7 +372,11 @@ deviceStatus t r now switchOverride =
             mode =
                 v "ac_mode" |> Maybe.andThen (\m -> List.drop (round m) [ "Auto", "Cool", "Dry", "Fan", "Heat" ] |> List.head)
         in
-        if not on then
+        if v "ac_online" == Just 0 then
+            -- its last power/temperature values are old, so they are not shown
+            { status = Off, text = "Offline" }
+
+        else if not on then
             { status = Off, text = "Off" ++ room }
 
         else

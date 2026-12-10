@@ -1035,7 +1035,7 @@ climateRow model d =
             ClimateSend d.id "temp" (E.float c) { noOvr | setTemp = Just c }
 
         stepBtn tid lbl msg =
-            button [ class "dm-btn", testid tid, disabled busy, onClick msg, style "width" "40px", style "font-size" "20px", style "line-height" "1" ] [ text lbl ]
+            button [ class "dm-btn", testid tid, disabled (busy || d.offline), onClick msg, style "width" "40px", style "font-size" "20px", style "line-height" "1" ] [ text lbl ]
     in
     div [ testid ("climate-" ++ d.id), style "border-top" "1px solid var(--border, rgba(127,147,176,0.2))", style "padding-top" "10px" ]
         [ div [ style "display" "flex", style "align-items" "center", style "gap" "10px" ]
@@ -1057,7 +1057,7 @@ climateRow model d =
 
                         Nothing ->
                             if not d.reachable then
-                                metaSpan "#7f93b0" "offline"
+                                span [ testid ("climate-offline-" ++ d.id), style "color" "#7f93b0" ] [ text "offline" ]
 
                             else
                                 metaSpan
@@ -1082,7 +1082,7 @@ climateRow model d =
                 { on = on
                 , name = d.name
                 , tid = "climate-power-" ++ d.id
-                , isDisabled = busy
+                , isDisabled = busy || d.offline
                 , msg = ClimateSend d.id "power" (E.bool (not on)) { noOvr | on = Just (not on) }
                 }
             ]
@@ -1113,7 +1113,7 @@ climateRow model d =
                                        )
                                 )
                             , testid ("climate-mode-" ++ d.id ++ "-" ++ m)
-                            , disabled busy
+                            , disabled (busy || d.offline)
                             , onClick (ClimateSend d.id "mode" (E.string m) { noOvr | mode = Just i })
                             , title lbl
                             ]

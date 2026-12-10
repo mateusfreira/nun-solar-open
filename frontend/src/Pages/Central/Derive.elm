@@ -107,6 +107,9 @@ type alias ClimateDevice =
     , mode : Maybe Float
     , fan : Maybe Float
     , reachable : Bool
+
+    -- The unit dropped off its cloud (ac_online = 0): its values are old and commands cannot reach it.
+    , offline : Bool
     }
 
 
@@ -122,6 +125,9 @@ findClimateDevices devices r =
 
                     power =
                         v "ac_power"
+
+                    offline =
+                        v "ac_online" == Just 0
                 in
                 { id = d.id
                 , name = d.name
@@ -130,7 +136,8 @@ findClimateDevices devices r =
                 , roomTemp = v "ac_room_temp"
                 , mode = v "ac_mode"
                 , fan = v "ac_fan"
-                , reachable = power /= Nothing
+                , reachable = power /= Nothing && not offline
+                , offline = offline
                 }
             )
 

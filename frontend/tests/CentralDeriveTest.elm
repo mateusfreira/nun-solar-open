@@ -140,6 +140,28 @@ suite =
                         |> Expect.equal [ ( Just False, True ) ]
              ]
             )
+        , describe "findClimateDevices"
+            (let
+                acs =
+                    [ dev "quarto" "Quarto casal ac" "tcl_ac", dev "office" "Office AC" "tcl_ac", dev "new" "New AC" "tcl_ac" ]
+
+                rs =
+                    Dict.fromList
+                        [ ( "quarto", Dict.fromList [ ( "ac_online", r 0 "" ), ( "ac_power", r 0 "" ), ( "ac_set_temp", r 26 "C" ), ( "ac_room_temp", r 26 "C" ) ] )
+                        , ( "office", Dict.fromList [ ( "ac_online", r 1 "" ), ( "ac_power", r 1 "" ), ( "ac_set_temp", r 23 "C" ), ( "ac_room_temp", r 25 "C" ) ] )
+                        ]
+
+                of_ id =
+                    D.findClimateDevices acs rs |> List.filter (\c -> c.id == id) |> List.map (\c -> ( c.offline, c.reachable, c.on ))
+             in
+             [ test "an AC that dropped off its cloud is offline and not reachable, whatever it last reported" <|
+                \_ -> of_ "quarto" |> Expect.equal [ ( True, False, Just False ) ]
+             , test "an online AC is reachable" <|
+                \_ -> of_ "office" |> Expect.equal [ ( False, True, Just True ) ]
+             , test "an AC without readings yet is not reachable, but is not called offline" <|
+                \_ -> of_ "new" |> Expect.equal [ ( False, False, Nothing ) ]
+             ]
+            )
         , test "sensorLine counts active + stale sensors" <|
             \_ ->
                 D.sensorLine (List.map (\d -> if d.id == "qual" then { d | lastSeen = Just (now - 30 * 60 * 1000) } else d) devices) now
