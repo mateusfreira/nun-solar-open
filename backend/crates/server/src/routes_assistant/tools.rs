@@ -927,7 +927,12 @@ fn condition_text(c: &Value, name: &dyn Fn(&str) -> String) -> String {
 fn action_text(a: &Value, name: &dyn Fn(&str) -> String) -> String {
     match a.get("type").and_then(Value::as_str).unwrap_or("") {
         "telegram_message" => "send a Telegram message".into(),
-        "tuya_set_state" | "tcl_set_state" => {
+        "tcl_set_state" => format!(
+            "set {} {}",
+            name(a.get("targetDeviceId").and_then(Value::as_str).unwrap_or("")),
+            ac_action_text(a.get("payload").unwrap_or(&Value::Null))
+        ),
+        "tuya_set_state" => {
             let v = a.get("payload").and_then(|p| p.get("value"));
             let off = v == Some(&json!(false)) || v.and_then(Value::as_f64) == Some(0.0);
             format!("switch {} {}", name(a.get("targetDeviceId").and_then(Value::as_str).unwrap_or("")), if off { "off" } else { "on" })
@@ -936,6 +941,61 @@ fn action_text(a: &Value, name: &dyn Fn(&str) -> String) -> String {
         "ecoflow_set_quota" => "change an EcoFlow setting".into(),
         "webhook" => "call a webhook".into(),
         _ => "log an event".into(),
+    }
+}
+
+/// An AC rule step (`tcl_set_state`) in words: "ON · Cool · 24°C · fan Auto" or "OFF".
+pub fn ac_action_text(payload: &Value) -> String {
+    let cmds = rules::commands_of(payload).unwrap_or_default();
+    let truthy = |v: &Value| v == &json!(true) || v.as_f64() == Some(1.0) || matches!(v.as_str().map(str::to_lowercase).as_deref(), Some("1" | "true" | "on"));
+    let num = |v: &Value| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()));
+    const MODES: [(&str, &str); 5] = [("auto", "Auto"), ("cool", "Cool"), ("dehumidify", "Dry"), ("fan", "Fan"), ("heat", "Heat")];
+    let fan_name = |v: &Value| -> Option<&'static str> {
+        let key = match num(v) {
+            Some(n) => match n.round() as i64 { 0 => "auto", 1 | 2 => "low", 3 | 4 => "mid", 5 => "high", 6 => "turbo", _ => return None },
+            None => match v.as_str()?.to_lowercase().as_str() { "auto" => "auto", "low" => "low", "mid" | "medium" => "mid", "high" => "high", "turbo" => "turbo", _ => return None },
+        };
+        Some(match key { "auto" => "Auto", "low" => "Low", "mid" => "Medium", "high" => "High", _ => "Turbo" })
+    };
+    let (mut power, mut temp, mut mode, mut fan) = (true, None, None, None);
+    for (code, v) in &cmds {
+        match code.to_lowercase().as_str() {
+            "power" | "powerswitch" | "switch" | "switch_1" | "on" | "ac_power" => power = truthy(v),
+            "temp" | "temperature" | "target_temp" | "targettemperature" | "set_temp" | "settemp" | "ac_set_temp" => {
+                temp = num(v).map(|n| (n.round() as i64).clamp(16, 31))
+            }
+            "mode" | "workmode" | "ac_mode" => {
+                mode = match num(v) {
+                    Some(n) => MODES.get(n.round() as usize).map(|m| m.1),
+                    None => v.as_str().and_then(|s| MODES.iter().find(|m| m.0 == s.to_lowercase()).map(|m| m.1)),
+                }
+            }
+            "fan" | "fanspeed" | "fan_speed" | "windspeed" | "ac_fan" => fan = fan_name(v),
+            _ => {}
+        }
+    }
+    if !power {
+        return "OFF".into();
+    }
+    let mut parts = vec!["ON".to_string()];
+    parts.extend(mode.map(String::from));
+    parts.extend(temp.map(|t| format!("{t}°C")));
+    parts.extend(fan.map(|f| format!("fan {f}")));
+    parts.join(" · ")
+}
+
+#[cfg(test)]
+mod ac_action_text_tests {
+    use super::*;
+
+    #[test]
+    fn describes_an_ac_rule_step() {
+        let on = json!({"commands":[{"code":"power","value":true},{"code":"mode","value":"cool"},{"code":"temp","value":24},{"code":"fan","value":"auto"}]});
+        assert_eq!(ac_action_text(&on), "ON · Cool · 24°C · fan Auto");
+        assert_eq!(ac_action_text(&json!({"commands":[{"code":"power","value":false}]})), "OFF");
+        assert_eq!(ac_action_text(&json!({"code":"ac_mode","value":4})), "ON · Heat");
+        let rule_action = json!({"type":"tcl_set_state","targetDeviceId":"ac","payload":on});
+        assert_eq!(action_text(&rule_action, &|_| "Office AC".to_string()), "set Office AC ON · Cool · 24°C · fan Auto");
     }
 }
 

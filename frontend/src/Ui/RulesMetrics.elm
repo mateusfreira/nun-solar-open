@@ -93,6 +93,15 @@ metrics =
     , ( "series_current_delta", "Current Difference Between Series Batteries (A)" )
     , ( "series_soc_delta", "Charge Difference Between Series Batteries (%)" )
     , ( "bank_batteries_reporting", "Batteries Reporting" )
+    , ( "ac_power", "AC Power (1 on / 0 off)" )
+    , ( "ac_room_temp", "AC Room Temp (C)" )
+    , ( "ac_set_temp", "AC Set Temp (C)" )
+    , ( "ac_mode", "AC Mode (0 auto, 1 cool, 2 dry, 3 fan, 4 heat)" )
+    , ( "ac_fan", "AC Fan Speed (0 auto)" )
+    , ( "ac_online", "AC Online (1/0)" )
+    , ( "ac_eco", "AC Eco (1/0)" )
+    , ( "ac_turbo", "AC Turbo (1/0)" )
+    , ( "ac_sleep", "AC Sleep (1/0)" )
     , ( "printer_state", "Printer State (0 idle, 1 printing, 2 paused, 3 finished, 4 failed, 5 preparing)" )
     , ( "printer_online", "Printer Online (1/0)" )
     , ( "print_progress", "Print Progress (%)" )
@@ -312,7 +321,13 @@ metricMax m =
 
 category : String -> String
 category m =
-    if String.startsWith "pv_" m || m == "expected_kwh_today" then
+    if m == "ac_room_temp" || m == "ac_set_temp" then
+        "temperature"
+
+    else if List.member m [ "ac_power", "ac_mode", "ac_fan", "ac_online", "ac_eco", "ac_turbo", "ac_sleep" ] then
+        "switch"
+
+    else if String.startsWith "pv_" m || m == "expected_kwh_today" then
         "solar"
 
     else if String.startsWith "battery_" m then
@@ -420,6 +435,9 @@ deviceMetrics deviceId deviceType =
 
                 Just "nest_camera" ->
                     [ "camera_online", "camera_motion", "camera_person" ]
+
+                Just "tcl_ac" ->
+                    [ "ac_power", "ac_room_temp", "ac_set_temp", "ac_mode", "ac_fan", "ac_online", "ac_eco", "ac_turbo", "ac_sleep" ]
 
                 _ ->
                     []

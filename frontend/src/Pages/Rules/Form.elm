@@ -12,6 +12,7 @@ import Html.Events exposing (onClick, onInput)
 import Http
 import Json.Decode as D
 import Json.Encode as E
+import Pages.Rules.Ac as Ac
 import Pages.Rules.Card exposing (css)
 import Pages.Rules.Types as T exposing (Action, Cond(..), Rule)
 import Set exposing (Set)
@@ -53,6 +54,10 @@ type ActionEdit
     = SetType String
     | SetTarget String
     | SetTuyaValue String
+    | SetAcPower String
+    | SetAcMode String
+    | SetAcTemp String
+    | SetAcFan String
     | SetPrinterCommand String
     | SetLogMessage String
     | SetEcoDevice String
@@ -402,6 +407,24 @@ editAction devices edit a =
                 "tuya_set_state" ->
                     fresh kind (Just "") [ ( "code", E.string "switch_1" ), ( "value", E.bool True ) ] Nothing
 
+                "tcl_set_state" ->
+                    let
+                        acs =
+                            devices |> List.filter (\d -> d.kind == "tcl_ac")
+                    in
+                    fresh kind
+                        (Just
+                            (case acs of
+                                [ only ] ->
+                                    only.id
+
+                                _ ->
+                                    ""
+                            )
+                        )
+                        (Ac.toPayload { power = True, temp = Nothing, mode = Nothing, fan = Nothing })
+                        Nothing
+
                 "bambu_command" ->
                     fresh kind
                         (Just (devices |> List.filter (\d -> d.kind == "bambu_printer") |> List.head |> Maybe.map .id |> Maybe.withDefault ""))
@@ -429,6 +452,43 @@ editAction devices edit a =
 
         SetTuyaValue v ->
             { a | payload = [ ( "code", E.string "switch_1" ), ( "value", E.bool (v == "true") ) ] }
+
+        SetAcPower v ->
+            let
+                s =
+                    Ac.fromPayload a.payload
+            in
+            { a
+                | payload =
+                    Ac.toPayload
+                        (if v == "on" then
+                            { s | power = True }
+
+                         else
+                            { power = False, temp = Nothing, mode = Nothing, fan = Nothing }
+                        )
+            }
+
+        SetAcMode v ->
+            let
+                s =
+                    Ac.fromPayload a.payload
+            in
+            { a | payload = Ac.toPayload { s | mode = nothingIfEmpty v } }
+
+        SetAcTemp v ->
+            let
+                s =
+                    Ac.fromPayload a.payload
+            in
+            { a | payload = Ac.toPayload { s | temp = String.toInt v } }
+
+        SetAcFan v ->
+            let
+                s =
+                    Ac.fromPayload a.payload
+            in
+            { a | payload = Ac.toPayload { s | fan = nothingIfEmpty v } }
 
         SetPrinterCommand c ->
             { a | payload = [ ( "command", E.string c ) ] }
@@ -563,6 +623,26 @@ applyActionEdit devices path edit model =
 
         ( RuleFallback i, _ ) ->
             { model | ruleOnFailure = updateKey i (editAction devices edit) model.ruleOnFailure }
+
+
+nothingIfEmpty : String -> Maybe String
+nothingIfEmpty v =
+    if v == "" then
+        Nothing
+
+    else
+        Just v
+
+
+{-| True when any step (or a step's fallback) drives an air conditioner.
+-}
+touchesAc : Model -> Bool
+touchesAc model =
+    let
+        isAc a =
+            a.kind == "tcl_set_state" || List.any (\f -> f.kind == "tcl_set_state") (T.fallbacks a)
+    in
+    List.any isAc (vals model.actions) || List.any isAc (vals model.ruleOnFailure)
 
 
 validate : Model -> Maybe String
@@ -704,7 +784,19 @@ update devices msg model =
             ( { model | conditions = l, nextId = n }, Cmd.none, Stay )
 
         EditAction path edit ->
-            ( applyActionEdit devices path edit model, Cmd.none, Stay )
+            let
+                edited =
+                    applyActionEdit devices path edit model
+            in
+            ( if touchesAc edited && not (touchesAc model) && edited.cooldownMs < Ac.minCooldownMs then
+                -- A compressor must not short-cycle: the first AC step proposes 30 minutes.
+                { edited | cooldownMs = Ac.defaultCooldownMs }
+
+              else
+                edited
+            , Cmd.none
+            , Stay
+            )
 
         AddAction ->
             let
@@ -1014,6 +1106,7 @@ conditionRow devices observed timezone removable i c =
 actionTypes : List ( String, String )
 actionTypes =
     [ ( "tuya_set_state", "Device On/Off (Tuya / SRNE load)" )
+    , ( "tcl_set_state", "Air conditioner (on/off, temperature, mode, fan)" )
     , ( "bambu_command", "3D Printer (pause / resume / stop / light)" )
     , ( "log_event", "Log Event" )
     , ( "webhook", "Webhook" )
@@ -1072,6 +1165,48 @@ actionRow devices path removable showFallback a =
                             [ ( "true", "Turn ON" ), ( "false", "Turn OFF" ) ]
                         ]
                     ]
+
+                "tcl_set_state" ->
+                    let
+                        s =
+                            Ac.fromPayload a.payload
+
+                        keep =
+                            ( "", "Keep as is" )
+                    in
+                    [ field "Air conditioner"
+                        [ ( "flex", "2" ), ( "min-width", "0" ) ]
+                        [ selectInput [ testid (tid ++ "-ac-device"), on SetTarget ] target (( "", "-- Select --" ) :: deviceOptions (ofType [ "tcl_ac" ] devices)) ]
+                    , field "Power"
+                        [ ( "flex", "1" ), ( "min-width", "0" ) ]
+                        [ selectInput [ testid (tid ++ "-ac-power"), on SetAcPower ]
+                            (if s.power then
+                                "on"
+
+                             else
+                                "off"
+                            )
+                            [ ( "on", "Turn ON" ), ( "off", "Turn OFF" ) ]
+                        ]
+                    ]
+                        ++ (if s.power then
+                                [ field "Mode"
+                                    [ ( "flex", "1" ), ( "min-width", "0" ) ]
+                                    [ selectInput [ testid (tid ++ "-ac-mode"), on SetAcMode ] (Maybe.withDefault "" s.mode) (keep :: List.map (\m -> ( m, Ac.modeLabel m )) Ac.modes) ]
+                                , field "Temperature"
+                                    [ ( "flex", "1" ), ( "min-width", "0" ) ]
+                                    [ selectInput [ testid (tid ++ "-ac-temp"), on SetAcTemp ]
+                                        (s.temp |> Maybe.map String.fromInt |> Maybe.withDefault "")
+                                        (keep :: List.map (\n -> ( String.fromInt n, String.fromInt n ++ "°C" )) (List.range Ac.tempMin Ac.tempMax))
+                                    ]
+                                , field "Fan"
+                                    [ ( "flex", "1" ), ( "min-width", "0" ) ]
+                                    [ selectInput [ testid (tid ++ "-ac-fan"), on SetAcFan ] (Maybe.withDefault "" s.fan) (keep :: List.map (\f -> ( f, Ac.fanLabel f )) Ac.fans) ]
+                                ]
+
+                            else
+                                []
+                           )
 
                 "bambu_command" ->
                     [ field "Printer"
@@ -1310,7 +1445,8 @@ view devices timezone model =
                     )
                , div [ class "dm-section-label" ] [ text "Settings" ]
                , div [ class "dm-form-grid" ]
-                    [ field "Cooldown" [] [ selectInput [ onInput SetCooldown ] (String.fromInt model.cooldownMs) (List.map (\( v, l ) -> ( String.fromInt v, l )) T.cooldownOptions) ] ]
+                    [ field "Cooldown" [] [ selectInput [ testid "rule-cooldown", onInput SetCooldown ] (String.fromInt model.cooldownMs) (List.map (\( v, l ) -> ( String.fromInt v, l )) T.cooldownOptions) ] ]
+               , acCooldownHint model
                , label [ class "dm-toggle-row" ]
                     [ span [ class "dm-field-label" ] [ text "Enabled" ]
                     , button
@@ -1387,3 +1523,45 @@ ifElse c a b =
 
     else
         b
+
+
+{-| A rule driving an air conditioner: explain the cooldown, warn (with a fix) when it is under 10 minutes.
+-}
+acCooldownHint : Model -> Html Msg
+acCooldownHint model =
+    if not (touchesAc model) then
+        text ""
+
+    else
+        let
+            short =
+                model.cooldownMs < Ac.minCooldownMs
+        in
+        div
+            (testid "rule-ac-cooldown-hint"
+                :: A.attribute "data-short" (ifElse short "true" "false")
+                :: css
+                    [ ( "font-size", "12px" )
+                    , ( "margin-bottom", "12px" )
+                    , ( "padding", "8px 10px" )
+                    , ( "border-radius", "6px" )
+                    , ( "color", ifElse short "#f59e0b" "var(--text-secondary)" )
+                    , ( "background", ifElse short "rgba(245,158,11,0.1)" "rgba(148,163,184,0.08)" )
+                    , ( "border", "1px solid " ++ ifElse short "rgba(245,158,11,0.35)" "rgba(148,163,184,0.2)" )
+                    ]
+            )
+            (if short then
+                [ text "An air conditioner's compressor must not start and stop every few minutes: give this rule a cooldown of at least 10 minutes."
+                , button
+                    [ type_ "button"
+                    , class "dm-btn dm-btn-sm"
+                    , testid "rule-ac-cooldown-fix"
+                    , style "margin-left" "8px"
+                    , onClick (SetCooldown (String.fromInt Ac.defaultCooldownMs))
+                    ]
+                    [ text "Use 30 minutes" ]
+                ]
+
+             else
+                [ text "This rule drives an air conditioner: the cooldown keeps its compressor from starting and stopping too often." ]
+            )

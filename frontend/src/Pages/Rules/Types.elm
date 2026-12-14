@@ -45,6 +45,7 @@ page: summaries, the failure-handling explainer, validation.
 
 import Json.Decode as D
 import Json.Encode as E
+import Pages.Rules.Ac as Ac
 
 
 
@@ -540,6 +541,9 @@ actionSummary devices a =
                         "OFF"
                    )
 
+        "tcl_set_state" ->
+            "❄️ " ++ dName ++ " -> " ++ Ac.summary (Ac.fromPayload a.payload)
+
         "bambu_command" ->
             "🖨️ " ++ dName ++ " -> " ++ printerCommandLabel (payloadString "command" a)
 
@@ -599,6 +603,9 @@ validateActions list where_ =
                 own =
                     if (a.kind == "tuya_set_state" || a.kind == "bambu_command") && Maybe.withDefault "" a.targetDeviceId == "" then
                         Just (where_ ++ ": all device actions must have a target device")
+
+                    else if a.kind == "tcl_set_state" && Maybe.withDefault "" a.targetDeviceId == "" then
+                        Just (where_ ++ ": air conditioner actions must have an air conditioner selected")
 
                     else if a.kind == "ecoflow_set_quota" && (a.config |> Maybe.map .deviceId |> Maybe.withDefault "") == "" then
                         Just (where_ ++ ": all EcoFlow actions must have a device selected")
