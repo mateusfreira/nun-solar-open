@@ -7,6 +7,7 @@ import Json.Encode as E
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes exposing (attribute, class, style, title)
 import Html.Events exposing (onClick)
+import Pages.Rules.Ac as Ac
 import Pages.Rules.Types as T exposing (Action, Cond(..), Rule)
 import Shared exposing (testid)
 import Svg
@@ -265,6 +266,53 @@ thresholdBar operator value maxValue color =
 actionChip : List (Device a) -> Action -> Html msg
 actionChip devices a =
     case a.kind of
+        "tcl_set_state" ->
+            let
+                s =
+                    Ac.fromPayload a.payload
+
+                color =
+                    if s.power then
+                        "#38bdf8"
+
+                    else
+                        "#ef4444"
+            in
+            div
+                (testid "rule-ac-chip"
+                    :: css
+                        (chipBase
+                            ++ [ ( "border-color", color )
+                               , ( "background"
+                                 , if s.power then
+                                        "rgba(56,189,248,0.06)"
+
+                                   else
+                                        "rgba(239,68,68,0.06)"
+                                 )
+                               ]
+                        )
+                )
+                [ span (css [ ( "flex-shrink", "0" ), ( "margin-top", "1px" ), ( "font-size", "18px" ) ]) [ text "❄️" ]
+                , div (css [ ( "display", "flex" ), ( "flex-direction", "column" ), ( "gap", "2px" ) ])
+                    [ span (css [ ( "font-size", "14px" ), ( "font-weight", "600" ), ( "color", color ) ]) [ text ("AC " ++ Ac.summary s) ]
+                    , span (css [ ( "font-size", "11px" ), ( "color", "var(--text-secondary)" ) ])
+                        [ text
+                            (case a.targetDeviceId of
+                                Just t ->
+                                    if t == "" then
+                                        ""
+
+                                    else
+                                        nameOf devices t
+
+                                Nothing ->
+                                    ""
+                            )
+                        ]
+                    ]
+                ]
+
         "tuya_set_state" ->
             let
                 isOn =
