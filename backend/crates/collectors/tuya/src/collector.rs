@@ -1,6 +1,7 @@
 //! The Tuya collector: polls the primary client (LAN, or cloud for cloud-mode
-//! devices); after repeated LAN failures falls back to the cloud (polls
-//! spaced by the fallback interval, LAN retried on every cloud poll);
+//! devices); after repeated LAN failures falls back to the cloud (LAN retried
+//! on every cloud poll); cloud polls, failed ones included, are never closer
+//! than the cloud interval, because each one is a call of the daily budget;
 //! recovers custom DPs from the cloud shadow; triggers LAN rediscovery and a
 //! one-shot 0 W "offline" reading when the device becomes unreachable.
 
@@ -46,6 +47,8 @@ pub struct TuyaCollector {
     /// Notified when rediscovery changed this device's row: the collector ends
     /// with an error so the manager restarts it on the new address.
     restart: Option<Arc<Notify>>,
+    /// The device is read through the cloud by configuration (`tuya_cloud`): every poll costs a call.
+    cloud_mode: bool,
     using_fallback: bool,
     consecutive_errors: u32,
     has_ever_succeeded: bool,
@@ -97,6 +100,7 @@ impl TuyaCollector {
             fallback,
             on_ip_stale: None,
             restart: None,
+            cloud_mode: false,
             using_fallback: false,
             consecutive_errors: 0,
             has_ever_succeeded: false,
@@ -113,6 +117,18 @@ impl TuyaCollector {
         self
     }
 
+    /// The primary client is the cloud (a `tuya_cloud` device): its polls are
+    /// spaced like the fallback's, whatever the error retry asks for.
+    pub fn with_cloud_mode(mut self) -> Self {
+        self.cloud_mode = true;
+        self
+    }
+
+    /// Every poll costs a cloud call: always for a cloud-mode device, in fallback for a local one.
+    fn on_cloud(&self) -> bool {
+        self.cloud_mode || self.using_fallback
+    }
+
     fn client(&self) -> Arc<dyn TuyaClient> {
         match (&self.fallback, self.using_fallback) {
             (Some(f), true) => f.client.clone(),
@@ -120,12 +136,16 @@ impl TuyaCollector {
         }
     }
 
-    /// In fallback mode, two cloud polls are never closer than the fallback interval.
+    /// On the cloud, two polls are never closer than the cloud interval: the
+    /// immediate poll on entering fallback, the 5-minute error retry and the
+    /// 30 s "unreachable" retry are all stretched to it. A cloud device whose
+    /// every poll fails ("function not support", DNS down) therefore spends
+    /// one call per interval, not one every few minutes.
     fn cloud_spaced(&self, delay: Duration) -> Duration {
-        if !self.using_fallback {
+        if !self.on_cloud() {
             return delay;
         }
-        let interval = self.fallback.as_ref().map_or(Duration::ZERO, |f| f.poll_interval);
+        let interval = if self.using_fallback { self.fallback.as_ref().map_or(Duration::ZERO, |f| f.poll_interval) } else { self.poll_interval };
         let earliest = match self.last_cloud_poll {
             Some(at) => (at + interval).saturating_duration_since(Instant::now()),
             None => Duration::ZERO,
@@ -144,6 +164,8 @@ impl TuyaCollector {
                 }
                 Err(e) => tracing::debug!(device = %self.device_id, "Tuya local still unreachable, polling through the cloud: {e:#}"),
             }
+        }
+        if self.on_cloud() {
             self.last_cloud_poll = Some(Instant::now());
         }
         let c = self.client();
@@ -405,6 +427,35 @@ mod tests {
         let cc = cloud.calls();
         assert!(cc >= 1);
         assert!(cc <= 400u32.div_ceil(150) + 1, "cloud calls {cc}");
+    }
+
+    const HALF_HOUR: Duration = Duration::from_secs(30 * 60);
+
+    /// How many times a cloud-mode device polled every 30 min calls the cloud in (just under) six hours.
+    async fn cloud_calls_in_six_hours(status: StatusFn) -> u32 {
+        let cloud = Fake::new(status);
+        let c = TuyaCollector::new("medidor", "eb0e85", None, HALF_HOUR, cloud.clone(), None).with_cloud_mode();
+        run_for(c, 6 * 60 * 60 * 1000 - 1000).await;
+        cloud.calls()
+    }
+
+    // A meter whose every poll failed with "function not support" was retried
+    // every 5 minutes (the error backoff is capped there), each try one call of
+    // the daily budget. 0:00, 0:30 … 5:30 → 12; the 5-minute retry made 72.
+    #[tokio::test(start_paused = true)]
+    async fn failing_cloud_device_is_retried_once_per_poll_interval() {
+        assert_eq!(cloud_calls_in_six_hours(Box::new(|_| Err(anyhow::anyhow!("Tuya API error: function not support")))).await, 12);
+    }
+
+    // The 30 s "unreachable" retry would have made 720.
+    #[tokio::test(start_paused = true)]
+    async fn cloud_device_behind_a_dns_outage_is_not_retried_every_30_seconds() {
+        assert_eq!(cloud_calls_in_six_hours(Box::new(|_| Err(anyhow::anyhow!("getaddrinfo ENOTFOUND openapi.tuyaus.com")))).await, 12);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn healthy_cloud_device_keeps_its_poll_interval() {
+        assert_eq!(cloud_calls_in_six_hours(Box::new(|_| Ok(sw(true)))).await, 12);
     }
 
     fn tester_map() -> BTreeMap<String, String> {

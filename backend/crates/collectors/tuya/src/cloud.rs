@@ -16,6 +16,16 @@ use crate::{DpStatus, ShadowProperty, TuyaClient};
 /// day); 500 a day leaves room for a bad day without losing the month.
 pub const DEFAULT_TUYA_DAILY_BUDGET: u32 = 500;
 
+/// Share of the daily budget kept for commands when no reserve is set.
+const COMMAND_RESERVE_SHARE: f64 = 0.1;
+
+/// What a request is for: readings stop before the budget is spent, commands may spend all of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CallKind {
+    Read,
+    Command,
+}
+
 const MAX_RETRIES: u32 = 3;
 const QUOTA_PATTERNS: [&str; 5] = ["quota", "trial edition", "upgrade to the official", "rate limit", "too many request"];
 
@@ -57,8 +67,13 @@ pub struct TuyaCloudUsage {
     pub day: String,
     pub calls: u32,
     pub budget: u32,
-    /// ms epoch until which calls are refused.
+    /// Calls of the budget kept for commands: readings stop at budget − command_reserve.
+    pub command_reserve: u32,
+    /// ms epoch until which every call is refused.
     pub paused_until: Option<i64>,
+    /// ms epoch until which readings are refused (their share of the budget is
+    /// spent; commands may still go through).
+    pub reads_paused_until: Option<i64>,
 }
 
 fn utc_day(ms: i64) -> String {
@@ -74,12 +89,15 @@ struct Budget {
     day: String,
     calls: u32,
     warned: bool,
+    reads_warned: bool,
     paused_until: i64,
 }
 
 pub struct TuyaCloudClient {
     transport: Arc<dyn Transport>,
     budget: u32,
+    /// Readings are refused from this count on; the calls between it and the budget are for commands.
+    read_limit: u32,
     state: Mutex<Budget>,
     store: Option<Arc<dyn UsageStore>>,
     retry_base: Duration,
@@ -89,13 +107,24 @@ impl TuyaCloudClient {
     pub fn new(transport: Arc<dyn Transport>, daily_budget: u32, store: Option<Arc<dyn UsageStore>>) -> Self {
         let today = utc_day(nunsolar_core::now_ms());
         let calls = store.as_ref().and_then(|s| s.load()).filter(|(d, _)| *d == today).map_or(0, |(_, c)| c);
+        let budget = if daily_budget > 0 { daily_budget } else { DEFAULT_TUYA_DAILY_BUDGET };
         TuyaCloudClient {
             transport,
-            budget: if daily_budget > 0 { daily_budget } else { DEFAULT_TUYA_DAILY_BUDGET },
-            state: Mutex::new(Budget { day: today, calls, warned: false, paused_until: 0 }),
+            budget,
+            read_limit: budget,
+            state: Mutex::new(Budget { day: today, calls, warned: false, reads_warned: false, paused_until: 0 }),
             store,
             retry_base: Duration::from_millis(500),
         }
+        .with_command_reserve((budget as f64 * COMMAND_RESERVE_SHARE).round() as u32)
+    }
+
+    /// Calls of the daily budget that only commands may spend (default: a tenth
+    /// of it). Readings stop at budget − reserve, so a switch still obeys on a
+    /// day the readings used up their share. Never the whole budget.
+    pub fn with_command_reserve(mut self, reserve: u32) -> Self {
+        self.read_limit = self.budget - reserve.min(self.budget - 1);
+        self
     }
 
     /// The real HTTP client for these keys.
@@ -115,6 +144,7 @@ impl TuyaCloudClient {
             b.day = today;
             b.calls = 0;
             b.warned = false;
+            b.reads_warned = false;
             if let Some(s) = &self.store {
                 s.save(&b.day, 0);
             }
@@ -125,7 +155,14 @@ impl TuyaCloudClient {
         let mut b = self.state.lock().unwrap();
         self.roll_day(&mut b);
         let now = nunsolar_core::now_ms();
-        TuyaCloudUsage { day: b.day.clone(), calls: b.calls, budget: self.budget, paused_until: (b.paused_until > now).then_some(b.paused_until) }
+        TuyaCloudUsage {
+            day: b.day.clone(),
+            calls: b.calls,
+            budget: self.budget,
+            command_reserve: self.budget - self.read_limit,
+            paused_until: (b.paused_until > now).then_some(b.paused_until),
+            reads_paused_until: (b.calls >= self.read_limit).then(|| next_utc_midnight(now)),
+        }
     }
 
     pub fn is_quota_paused(&self) -> bool {
@@ -138,8 +175,10 @@ impl TuyaCloudClient {
     }
 
     /// Counts one outgoing request (retries included). Past the budget the
-    /// client pauses itself until midnight UTC.
-    fn spend(&self, label: &str) -> anyhow::Result<()> {
+    /// client pauses itself until midnight UTC. Readings stop earlier, at
+    /// `read_limit`: the calls left are for commands, so a rule can still
+    /// switch a plug off on a day the polling spent its share.
+    fn spend(&self, label: &str, kind: CallKind) -> anyhow::Result<()> {
         let mut b = self.state.lock().unwrap();
         self.roll_day(&mut b);
         // Other clients (an onboarding candidate) share the persisted count.
@@ -149,6 +188,19 @@ impl TuyaCloudClient {
             }
         }
         let now = nunsolar_core::now_ms();
+        if kind == CallKind::Read && b.calls >= self.read_limit && b.calls < self.budget {
+            if !b.reads_warned {
+                b.reads_warned = true;
+                tracing::warn!(calls = b.calls, budget = self.budget, kept_for_commands = self.budget - b.calls, "Tuya daily API budget for readings spent — only commands go through until midnight UTC");
+            }
+            return Err(TuyaQuotaError(format!(
+                "Tuya daily API budget for readings spent ({}/{}, {} kept for commands) — {label} refused until midnight UTC",
+                b.calls,
+                self.budget,
+                self.budget - b.calls
+            ))
+            .into());
+        }
         if b.calls >= self.budget {
             if b.paused_until <= now {
                 b.paused_until = next_utc_midnight(now);
@@ -181,11 +233,13 @@ impl TuyaCloudClient {
         Ok(())
     }
 
-    async fn call(&self, label: &str, what: &str, method: &str, path: &str, body: Option<Value>, max_retries: u32) -> anyhow::Result<Value> {
+    /// Every request goes through here: it is where the daily budget is counted.
+    #[allow(clippy::too_many_arguments)]
+    async fn call(&self, label: &str, what: &str, method: &str, path: &str, body: Option<Value>, max_retries: u32, kind: CallKind) -> anyhow::Result<Value> {
         self.check_pause()?;
         let mut attempt = 0;
         loop {
-            self.spend(label)?;
+            self.spend(label, kind)?;
             match self.transport.request(method, path, body.clone()).await {
                 Ok(v) => return self.handle_result(v, what),
                 Err(e) if e.downcast_ref::<TransientError>().is_some() && attempt < max_retries => {
@@ -213,13 +267,13 @@ impl TuyaCloudClient {
     }
 
     pub async fn device_status(&self, device_id: &str) -> anyhow::Result<Vec<DpStatus>> {
-        let r = self.call("getDeviceStatus", "API", "GET", &format!("/v1.0/devices/{device_id}/status"), None, MAX_RETRIES).await?;
+        let r = self.call("getDeviceStatus", "API", "GET", &format!("/v1.0/devices/{device_id}/status"), None, MAX_RETRIES, CallKind::Read).await?;
         Ok(parse_status(&r))
     }
 
     pub async fn shadow_properties(&self, device_id: &str) -> anyhow::Result<Vec<ShadowProperty>> {
         let r = self
-            .call("getShadowProperties", "shadow properties", "GET", &format!("/v2.0/cloud/thing/{device_id}/shadow/properties"), None, MAX_RETRIES)
+            .call("getShadowProperties", "shadow properties", "GET", &format!("/v2.0/cloud/thing/{device_id}/shadow/properties"), None, MAX_RETRIES, CallKind::Read)
             .await?;
         Ok(r.get("properties")
             .and_then(Value::as_array)
@@ -237,14 +291,14 @@ impl TuyaCloudClient {
 
     pub async fn set_state(&self, device_id: &str, commands: &[DpStatus]) -> anyhow::Result<()> {
         let cmds: Vec<Value> = commands.iter().map(|c| json!({"code": c.code, "value": c.value})).collect();
-        self.call("setDeviceState", "command", "POST", &format!("/v1.0/devices/{device_id}/commands"), Some(json!({"commands": cmds})), MAX_RETRIES)
+        self.call("setDeviceState", "command", "POST", &format!("/v1.0/devices/{device_id}/commands"), Some(json!({"commands": cmds})), MAX_RETRIES, CallKind::Command)
             .await?;
         Ok(())
     }
 
     /// Devices linked to the cloud project. `retries: 0` = a single request.
     pub async fn list_devices(&self, retries: u32) -> anyhow::Result<Vec<Value>> {
-        let r = self.call("listDevices", "list", "GET", "/v1.0/iot-01/associated-users/devices", None, retries).await?;
+        let r = self.call("listDevices", "list", "GET", "/v1.0/iot-01/associated-users/devices", None, retries, CallKind::Read).await?;
         Ok(r.get("devices").and_then(Value::as_array).cloned().unwrap_or_default())
     }
 }
@@ -444,7 +498,7 @@ mod tests {
         c.device_status("d1").await.unwrap();
         c.set_state("d1", &[DpStatus { code: "switch_1".into(), value: json!(true) }]).await.unwrap();
         assert_eq!(stub.calls.load(Ordering::SeqCst), 2);
-        assert_eq!(c.usage(), TuyaCloudUsage { day: today(), calls: 2, budget: 10, paused_until: None });
+        assert_eq!(c.usage(), TuyaCloudUsage { day: today(), calls: 2, budget: 10, command_reserve: 1, paused_until: None, reads_paused_until: None });
         assert_eq!(saves.log.lock().unwrap().last().unwrap(), &(today(), 2));
     }
 
@@ -474,6 +528,63 @@ mod tests {
         let e = c.set_state("d1", &[DpStatus { code: "switch_1".into(), value: json!(false) }]).await.unwrap_err();
         assert!(e.downcast_ref::<TuyaQuotaError>().is_some());
         assert_eq!(stub.calls.load(Ordering::SeqCst), 3);
+    }
+
+    fn off() -> [DpStatus; 1] {
+        [DpStatus { code: "switch_1".into(), value: json!(false) }]
+    }
+
+    #[tokio::test]
+    async fn keeps_a_share_of_the_budget_for_commands_readings_stop_first() {
+        let (c, stub, _) = make(10, None);
+        let c = c.with_command_reserve(3);
+        for _ in 0..7 {
+            c.device_status("d1").await.unwrap();
+        }
+        // The 8th reading is refused without touching the network: the last 3 calls are for commands.
+        let err = c.device_status("d1").await.unwrap_err();
+        assert!(err.downcast_ref::<TuyaQuotaError>().is_some());
+        assert!(err.to_string().contains("budget for readings spent (7/10, 3 kept for commands)"), "{err}");
+        assert!(c.list_devices(0).await.unwrap_err().downcast_ref::<TuyaQuotaError>().is_some());
+        assert!(c.shadow_properties("d1").await.unwrap_err().downcast_ref::<TuyaQuotaError>().is_some());
+        assert_eq!(stub.calls.load(Ordering::SeqCst), 7);
+        // Readings are paused, the client as a whole is not.
+        assert!(!c.is_quota_paused());
+        let u = c.usage();
+        assert_eq!((u.calls, u.budget, u.command_reserve, u.paused_until), (7, 10, 3, None));
+        assert!(u.reads_paused_until.unwrap() > nunsolar_core::now_ms());
+
+        // Commands spend the calls that were kept…
+        for _ in 0..3 {
+            c.set_state("d1", &off()).await.unwrap();
+        }
+        assert_eq!(stub.calls.load(Ordering::SeqCst), 10);
+        // …and never go past the budget itself.
+        assert!(c.set_state("d1", &off()).await.unwrap_err().downcast_ref::<TuyaQuotaError>().is_some());
+        assert_eq!(stub.calls.load(Ordering::SeqCst), 10);
+        assert!(c.is_quota_paused());
+        assert!(c.usage().paused_until.is_some());
+    }
+
+    #[tokio::test]
+    async fn keeps_a_tenth_of_the_budget_for_commands_by_default() {
+        let (c, _, _) = make(0, None);
+        let u = c.usage();
+        assert_eq!((u.budget, u.command_reserve, u.reads_paused_until), (DEFAULT_TUYA_DAILY_BUDGET, DEFAULT_TUYA_DAILY_BUDGET / 10, None));
+        let (late, _, _) = make(0, Some((today(), DEFAULT_TUYA_DAILY_BUDGET - 50)));
+        assert!(late.usage().reads_paused_until.is_some());
+        assert_eq!(late.usage().paused_until, None);
+        assert!(late.device_status("d1").await.unwrap_err().downcast_ref::<TuyaQuotaError>().is_some());
+        late.set_state("d1", &off()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_reserve_can_never_swallow_the_whole_budget() {
+        let (c, _, _) = make(4, None);
+        let c = c.with_command_reserve(99);
+        assert_eq!(c.usage().command_reserve, 3);
+        c.device_status("d1").await.unwrap();
+        assert!(c.device_status("d1").await.unwrap_err().downcast_ref::<TuyaQuotaError>().is_some());
     }
 
     #[tokio::test]

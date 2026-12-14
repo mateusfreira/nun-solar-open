@@ -205,4 +205,38 @@ suite =
             , test "parseInt semantics" <| \_ -> ( Form.jsParseInt "12abc", Form.jsParseInt "x", Form.jsParseFloat "51.2" ) |> Expect.equal ( Just 12, Nothing, Just 51.2 )
             ]
         , test "ISO times from the server" <| \_ -> Panels.isoToMillis "2026-11-04T00:00:00.000Z" |> Expect.equal (Just 1793750400000)
+        , describe "Tuya cloud usage line"
+            [ test "says the budget is spent when every call is refused, even if readings were paused first" <|
+                \_ ->
+                    Panels.usageNote clock { calls = 500, budget = 500, pausedUntil = Just "A", readsPausedUntil = Just "B" }
+                        |> Expect.equal " — budget spent, cloud calls paused until <A>"
+            , test "says readings are paused and how many calls are kept for switch commands" <|
+                \_ ->
+                    Panels.usageNote clock { calls = 452, budget = 500, pausedUntil = Nothing, readsPausedUntil = Just "B" }
+                        |> Expect.equal " — readings paused until <B>, the last 48 calls are kept for switch commands"
+            , test "otherwise explains the budget" <|
+                \_ ->
+                    Panels.usageNote clock { calls = 123, budget = 500, pausedUntil = Nothing, readsPausedUntil = Nothing }
+                        |> Expect.equal " — the server stops calling the cloud at the budget until midnight UTC"
+            , test "reads the pause of the readings from the server, and its absence from an older one" <|
+                \_ ->
+                    let
+                        usage json =
+                            D.decodeString Panels.bridgeDecoder json |> Result.toMaybe |> Maybe.andThen .cloudUsage
+                    in
+                    ( usage """{"cloudUsage":{"day":"2026-12-14","calls":452,"budget":500,"commandReserve":50,"pausedUntil":null,"readsPausedUntil":"2026-12-15T00:00:00.000Z"}}"""
+                    , usage """{"cloudUsage":{"day":"2026-11-03","calls":123,"budget":500,"pausedUntil":null}}"""
+                    , usage """{"cloudUsage":null}"""
+                    )
+                        |> Expect.equal
+                            ( Just { calls = 452, budget = 500, pausedUntil = Nothing, readsPausedUntil = Just "2026-12-15T00:00:00.000Z" }
+                            , Just { calls = 123, budget = 500, pausedUntil = Nothing, readsPausedUntil = Nothing }
+                            , Nothing
+                            )
+            ]
         ]
+
+
+clock : String -> String
+clock iso =
+    "<" ++ iso ++ ">"
