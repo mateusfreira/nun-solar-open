@@ -1,8 +1,9 @@
-module Pages.EnergyFlow.BankDetail exposing (view)
+module Pages.EnergyFlow.BankDetail exposing (view, viewUnipower)
 
 {-| Everything behind the 24 V row's "estimated from 2 of 5 batteries": the
 estimate with its assumptions spelled out, each battery that can be read
-(cells, limits, protection), and the ones that cannot.
+(cells, limits, protection), and the ones that cannot. `viewUnipower` is the
+same popup for a main bank read whole by a Unipower master battery's BMS.
 -}
 
 import Api exposing (Device, Readings)
@@ -622,3 +623,133 @@ view shared cfgIn =
                            ]
                     )
                 ]
+
+
+{-| The main bank when a `unipower_bms` device gives its %: everything the
+master pack reports over RS485, the whole bank measured by its own BMS (no
+estimate), plus the limits the BMS sets.
+-}
+viewUnipower :
+    Shared
+    ->
+        { bank : Device
+        , latest : Readings
+        , bms : Maybe BankSoc
+        , now : Int
+        , onClose : msg
+        , noOp : msg
+        }
+    -> Html msg
+viewUnipower shared cfgIn =
+    let
+        t =
+            Shared.tv shared
+
+        now =
+            cfgIn.now
+
+        r =
+            Dict.get cfgIn.bank.id cfgIn.latest
+
+        v m =
+            r |> Maybe.andThen (Dict.get m) |> Maybe.map .value
+
+        usable =
+            case cfgIn.bms of
+                Just bms ->
+                    bms.state /= Storage.Silent && bms.socPct /= Nothing
+
+                Nothing ->
+                    False
+
+        amps =
+            v "battery_current"
+
+        packs =
+            v "bms_pack_count"
+
+        headline =
+            case cfgIn.bms |> Maybe.andThen .updatedAt of
+                Nothing ->
+                    t "unipower.never" []
+
+                Just upd ->
+                    if usable then
+                        t "unipower.from" [ ( "n", String.fromInt (round (Maybe.withDefault 0 packs)) ) ] ++ " · " ++ t "bank.updated" [ ( "ago", Fmt.fmtAgo (now - upd) ) ]
+
+                    else
+                        t "unipower.silent" [ ( "ago", Fmt.fmtAgo (now - upd) ) ]
+
+        item tid label value =
+            div []
+                [ dt [] [ text label ]
+                , dd [ testid tid ] [ text (Maybe.withDefault "—" value) ]
+                ]
+
+        fixed d unit =
+            Maybe.map (\x -> Fmt.toFixed d x ++ unit)
+    in
+    div [ class "efh-popup-overlay", testid "bank-detail-overlay", onClick cfgIn.onClose ]
+        [ div
+            [ class "efh-popup bd"
+            , testid "bank-detail"
+            , attribute "role" "dialog"
+            , attribute "aria-label" cfgIn.bank.name
+            , stopPropagationOn "click" (D.succeed ( cfgIn.noOp, True ))
+            ]
+            ([ div [ class "efh-popup-header" ]
+                [ div [ style "min-width" "0" ]
+                    [ div [ style "font-size" "16px", style "font-weight" "700" ] [ text ("🔋 " ++ cfgIn.bank.name) ]
+                    , div [ class "bd-headline", testid "bank-detail-source" ] [ text headline ]
+                    ]
+                , button [ class "efh-popup-close", testid "bank-detail-close", attribute "aria-label" (t "bank.close" []), onClick cfgIn.onClose ] [ text "✕" ]
+                ]
+             ]
+                ++ (if usable then
+                        [ section [ class "bd-estimate", testid "bank-estimate" ]
+                            [ div [ class "bd-big" ]
+                                ([ b [ testid "bank-estimate-soc" ] [ text (String.fromInt (round (cfgIn.bms |> Maybe.andThen .socPct |> Maybe.withDefault 0)) ++ "%") ] ]
+                                    ++ (case ( v "battery_remaining_ah", v "battery_capacity_ah" ) of
+                                            ( Just ah, Just cap ) ->
+                                                [ small [ testid "unipower-remaining-ah" ] [ text (t "unipower.ofAh" [ ( "ah", Fmt.toFixed 0 ah ), ( "total", Fmt.toFixed 0 cap ) ]) ] ]
+
+                                            _ ->
+                                                []
+                                       )
+                                )
+                            , dl [ class "bd-grid" ]
+                                [ item "bank-estimate-voltage" (t "bank.voltage" []) (fixed 2 " V" (v "battery_voltage"))
+                                , div []
+                                    [ dt [] [ text (t "bank.current" []) ]
+                                    , dd [ testid "bank-estimate-current" ] [ text (amps |> Maybe.map (\a -> Fmt.signed 1 a ++ " A") |> Maybe.withDefault "—") ]
+                                    , small [] [ text (flowWords t amps |> Maybe.withDefault "") ]
+                                    ]
+                                , item "bank-estimate-power" (t "bank.power" []) (v "battery_power" |> Maybe.map (\pw -> Fmt.signed 0 pw ++ " W"))
+                                ]
+                            ]
+                        ]
+
+                    else
+                        []
+                   )
+                ++ (if r /= Nothing then
+                        [ section [ class "bd-estimate", testid "unipower-detail" ]
+                            [ dl [ class "bd-grid" ]
+                                [ item "unipower-temperature" (t "unipower.temperature" []) (fixed 1 " °C" (v "battery_temperature"))
+                                , item "unipower-soh" (t "unipower.soh" []) (v "battery_soh" |> Maybe.map (\x -> String.fromInt (round x) ++ "%"))
+                                , item "unipower-pack-count"
+                                    (t "unipower.packs" [])
+                                    (packs |> Maybe.map (\n -> t "unipower.packsValue" [ ( "n", String.fromInt (round n) ), ( "ah", String.fromInt (round n * 100) ) ]))
+                                , item "unipower-charge-voltage" (t "unipower.chargeVoltage" []) (fixed 2 " V" (v "bms_charge_voltage"))
+                                , item "unipower-cutoff-voltage" (t "unipower.cutoffVoltage" []) (fixed 2 " V" (v "bms_low_voltage_cutoff"))
+                                , item "unipower-charge-limit" (t "unipower.chargeLimit" []) (fixed 0 " A" (v "bms_charge_current_limit"))
+                                ]
+                            , p [ class "bd-assumptions", testid "unipower-note" ] [ text (t "unipower.note" []) ]
+                            ]
+                        ]
+
+                    else
+                        []
+                   )
+            )
+        ]

@@ -46,6 +46,7 @@ nunsolar-tuya = { path = "../collectors/tuya" }
 nunsolar-ecoflow = { path = "../collectors/ecoflow" }
 nunsolar-srne = { path = "../collectors/srne" }
 nunsolar-jbd = { path = "../collectors/jbd" }
+nunsolar-unipower = { path = "../collectors/unipower" }
 nunsolar-onvif = { path = "../collectors/onvif" }
 nunsolar-nest = { path = "../collectors/nest" }
 nunsolar-bambu = { path = "../collectors/bambu" }

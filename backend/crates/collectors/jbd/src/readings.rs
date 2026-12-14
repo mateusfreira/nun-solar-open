@@ -1,18 +1,10 @@
 //! One decoded battery sample → NunSolar readings (metric names and units as
 //! the original JBD collector stores them).
 
-use std::collections::HashMap;
-
+pub use nunsolar_collector_common::slow::{SlowReading, SlowReadingGate};
 use nunsolar_core::Reading;
 
 use crate::protocol::{round, JbdBasicInfo};
-
-/// A slow reading and how far it must move to be news.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SlowReading {
-    pub reading: Reading,
-    pub tolerance: f64,
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BmsReadings {
@@ -69,46 +61,10 @@ pub fn to_readings(info: &JbdBasicInfo, cells: &[f64]) -> BmsReadings {
     BmsReadings { fast, slow: s }
 }
 
-/// Decides which slow readings are worth storing this round: the first time,
-/// whenever the value has moved (by more than its tolerance), and otherwise
-/// once per heartbeat so history never has long holes.
-pub struct SlowReadingGate {
-    last: HashMap<String, (f64, i64)>,
-    heartbeat_ms: i64,
-}
-
-impl SlowReadingGate {
-    pub fn new(heartbeat_ms: i64) -> Self {
-        SlowReadingGate { last: HashMap::new(), heartbeat_ms }
-    }
-
-    pub fn filter(&mut self, slow: Vec<SlowReading>, now: i64) -> Vec<Reading> {
-        let mut due = vec![];
-        for SlowReading { reading, tolerance } in slow {
-            let prev = self.last.get(&reading.metric_name).copied();
-            let moved = prev.map_or(true, |(v, _)| (reading.value - v).abs() > tolerance);
-            if moved || prev.map_or(false, |(_, at)| now - at >= self.heartbeat_ms) {
-                self.last.insert(reading.metric_name.clone(), (reading.value, now));
-                due.push(reading);
-            }
-        }
-        due
-    }
-
-    pub fn reset(&mut self) {
-        self.last.clear();
-    }
-}
-
-impl Default for SlowReadingGate {
-    fn default() -> Self {
-        Self::new(5 * 60_000)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
     use crate::protocol::decode_basic_info;
     use crate::protocol::fixtures::{basic_data, Basic};
 

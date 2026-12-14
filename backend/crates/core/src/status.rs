@@ -127,7 +127,7 @@ pub fn device_status(kind: &str, r: &Reads, now: i64) -> (Status, String) {
         };
         return (st, if text.is_empty() { "Charger".into() } else { text });
     }
-    if kind == "jbd_bms" || kind == "battery_bank" {
+    if kind == "jbd_bms" || kind == "battery_bank" || kind == "unipower_bms" {
         let pct = v("battery_soc").map(|s| format!("{}{}%", if kind == "battery_bank" { "≈" } else { "" }, jr(s)));
         if v("bms_protection_bits").unwrap_or(0.0) != 0.0 || v("bms_discharge_fet") == Some(0.0) {
             return (Status::Off, join(&[Some("⚠ BMS protection tripped".into()), pct], " · "));
@@ -207,5 +207,11 @@ mod tests {
         assert_eq!(t, "1.5 kW · stage 48°C");
         let (_, t) = device_status("tcl_ac", &reads(&[("ac_power", 1.0), ("ac_mode", 1.0), ("ac_set_temp", 23.0), ("ac_room_temp", 24.4)]), 2000);
         assert_eq!(t, "Cool 23°C · room 24°C");
+    }
+
+    #[test]
+    fn a_unipower_bank_reads_like_a_battery_without_the_estimate_mark() {
+        let (s, t) = device_status("unipower_bms", &reads(&[("battery_soc", 48.0), ("battery_voltage", 49.92), ("battery_current", 44.5)]), 2000);
+        assert_eq!((s, t.as_str()), (Status::On, "48% · 49.92 V · charging 44.5 A"));
     }
 }

@@ -46,7 +46,7 @@ type alias Model =
     , whatIfOn : Bool
     , overrides : Dict String Float
     , control : Maybe Controls.Model
-    , bankOpen : Bool
+    , bankOpen : Maybe String
     , bankHistory : Maybe DH.Model
     , photoKnown : Maybe String
     , photoLoading : Maybe String
@@ -78,7 +78,7 @@ type Msg
     | SetOverride String (Maybe Float)
     | OpenControl Controls.Kind
     | ControlMsg Controls.Msg
-    | OpenBank
+    | OpenBank String
     | CloseBank
     | BankHistoryShow String
     | BankHistoryMsg DH.Msg
@@ -136,7 +136,7 @@ init shared =
             , whatIfOn = False
             , overrides = Dict.empty
             , control = Nothing
-            , bankOpen = False
+            , bankOpen = Nothing
             , bankHistory = Nothing
             , photoKnown = Nothing
             , photoLoading = Nothing
@@ -556,7 +556,10 @@ update shared msg model =
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        OpenBank ->
+        OpenBank "main" ->
+            ( { model | bankOpen = Just "main" }, Cmd.none, [] )
+
+        OpenBank key ->
             -- The History chart opens on the bank's own battery power.
             case shared.devices |> List.filter (\d -> d.kind == "battery_bank" && d.enabled) |> List.head of
                 Just bank ->
@@ -564,10 +567,10 @@ update shared msg model =
                         ( h, cmd ) =
                             bankHistoryFor shared bank.id
                     in
-                    ( { model | bankOpen = True, bankHistory = h }, cmd, [] )
+                    ( { model | bankOpen = Just key, bankHistory = h }, cmd, [] )
 
                 Nothing ->
-                    ( { model | bankOpen = True }, Cmd.none, [] )
+                    ( { model | bankOpen = Just key }, Cmd.none, [] )
 
         BankHistoryShow id ->
             let
@@ -589,7 +592,7 @@ update shared msg model =
                     ( model, Cmd.none, [] )
 
         CloseBank ->
-            ( { model | bankOpen = False, bankHistory = Nothing }, Cmd.none, [] )
+            ( { model | bankOpen = Nothing, bankHistory = Nothing }, Cmd.none, [] )
 
         DevicesMsg sub ->
             let
@@ -665,7 +668,7 @@ subscriptions shared model =
 
             Nothing ->
                 Sub.none
-        , if model.bankOpen then
+        , if model.bankOpen /= Nothing then
             Browser.Events.onKeyDown
                 (D.field "key" D.string
                     |> D.andThen
@@ -764,6 +767,14 @@ srcWords t locale zone b now =
         src ->
             case ( src, b.bms ) of
                 ( Storage.Bms, Just bms ) ->
+                    if bms.measured then
+                        if bms.state == Storage.Held then
+                            t "energyflow.src.bmsMeasuredHeld" [ ( "n", String.fromInt bms.total ), ( "ago", Fmt.fmtAgo (now - Maybe.withDefault now bms.updatedAt) ) ]
+
+                        else
+                            t "energyflow.src.bmsMeasured" [ ( "n", String.fromInt bms.total ) ]
+
+                    else
                     let
                         vars =
                             [ ( "n", String.fromInt bms.reporting ), ( "total", String.fromInt bms.total ), ( "ago", Fmt.fmtAgo (now - Maybe.withDefault now bms.updatedAt) ) ]
@@ -777,10 +788,18 @@ srcWords t locale zone b now =
                 ( _, Just bms ) ->
                     case bms.updatedAt of
                         Just u ->
-                            t "energyflow.src.bmsSilent" [ ( "ago", Fmt.fmtAgo (now - u) ) ]
+                            if bms.measured then
+                                t "energyflow.src.bmsMeasuredSilent" [ ( "ago", Fmt.fmtAgo (now - u) ) ]
+
+                            else
+                                t "energyflow.src.bmsSilent" [ ( "ago", Fmt.fmtAgo (now - u) ) ]
 
                         Nothing ->
-                            t "energyflow.src.bmsNever" []
+                            if bms.measured then
+                                t "energyflow.src.bmsMeasuredNever" []
+
+                            else
+                                t "energyflow.src.bmsNever" []
 
                 _ ->
                     t "energyflow.src.device" []
@@ -819,11 +838,20 @@ bankRow t locale zone model b name bmsPct controllerPct canOpen now =
          , div [ class "efs-bank-nums" ]
             [ Html.b [ testid ("efs-bank-" ++ b.key ++ "-stored") ] [ text (Fmt.kwh b.storedWh) ]
             , small []
-                [ text (t "energyflow.of" [] ++ " ")
+                ([ text (t "energyflow.of" [] ++ " ")
                 , span [ testid ("efs-bank-" ++ b.key ++ "-capacity") ] [ text (Fmt.kwh b.capacityWh) ]
                 , text " · "
                 , span [ testid ("efs-bank-" ++ b.key ++ "-pct") ] [ text (pct b.socPct) ]
                 ]
+                    -- The voltage the batteries' BMS reads, next to its %, so both can be checked against the packs' screens.
+                    ++ (case ( b.liveSocSource == Storage.Bms, b.bms |> Maybe.andThen .voltageV ) of
+                            ( True, Just volts ) ->
+                                [ text " · ", span [ testid ("efs-bank-" ++ b.key ++ "-voltage") ] [ text (Fmt.toFixed 2 volts ++ " V") ] ]
+
+                            _ ->
+                                []
+                       )
+                )
             ]
          , div [ class "efs-bank-meta" ]
             (List.filterMap identity
@@ -861,7 +889,7 @@ bankRow t locale zone model b name bmsPct controllerPct canOpen now =
                     _ ->
                         Nothing
                 , if canOpen then
-                    Just (button [ type_ "button", class "efs-bank-open", testid ("efs-bank-" ++ b.key ++ "-open"), onClick OpenBank ] [ text (t "energyflow.bank.open" [] ++ " ›") ])
+                    Just (button [ type_ "button", class "efs-bank-open", testid ("efs-bank-" ++ b.key ++ "-open"), onClick (OpenBank b.key) ] [ text (t "energyflow.bank.open" [] ++ " ›") ])
 
                   else
                     Nothing
@@ -1145,7 +1173,7 @@ timeline t locale zone sim forecastUntil totalWh now =
         )
 
 
-storagePanel : Model -> T -> String -> Time.Zone -> StorageRuntime -> Int -> Bool -> Html Msg -> Html Msg
+storagePanel : Model -> T -> String -> Time.Zone -> StorageRuntime -> Int -> (String -> Bool) -> Html Msg -> Html Msg
 storagePanel model t locale zone s now canOpenBank inverter =
     let
         banks =
@@ -1261,7 +1289,7 @@ storagePanel model t locale zone s now canOpenBank inverter =
                                          else
                                             Nothing
                                         )
-                                        (bk.key == "b24" && canOpenBank)
+                                        (canOpenBank bk.key)
                                         now
                                 )
                                 banks
@@ -1689,7 +1717,7 @@ b24Tone m disconnected =
         "tone-" ++ FM.stateName m.srne.batteryState
 
 
-scene : T -> FlowModel -> StorageRuntime -> Int -> Bool -> Svg Msg
+scene : T -> FlowModel -> StorageRuntime -> Int -> (String -> Bool) -> Svg Msg
 scene t m s now canOpenBank =
     let
         sunW =
@@ -1792,15 +1820,15 @@ scene t m s now canOpenBank =
 
             Nothing ->
                 srneDrawing
-        , if canOpenBank then
+        , if canOpenBank "b24" then
             Svg.g
                 [ attribute "role" "button"
                 , attribute "tabindex" "0"
                 , attribute "aria-label" (t "energyflow.bank.open" [])
                 , SA.class "ef-clickable"
                 , testid "ef-open-bank"
-                , onClick OpenBank
-                , keyActivate OpenBank
+                , onClick (OpenBank "b24")
+                , keyActivate (OpenBank "b24")
                 ]
                 [ bankDrawing ]
 
@@ -2207,8 +2235,30 @@ viewReady shared model t locale zone now latest devices =
                 |> Maybe.andThen .bms
                 |> Maybe.andThen (\bms -> find (\d -> d.id == bms.deviceId) devices)
 
-        canOpenBank =
-            bankDevice /= Nothing
+        -- The main bank's master pack, when it is read over RS485 (unipower_bms).
+        mainBankDevice =
+            storage.banks.main
+                |> Maybe.andThen .bms
+                |> Maybe.andThen
+                    (\bms ->
+                        if bms.measured then
+                            Just bms
+
+                        else
+                            Nothing
+                    )
+                |> Maybe.andThen (\bms -> find (\d -> d.id == bms.deviceId) devices)
+
+        canOpenBank key =
+            case key of
+                "b24" ->
+                    bankDevice /= Nothing
+
+                "main" ->
+                    mainBankDevice /= Nothing
+
+                _ ->
+                    False
 
         ( pillCls, pillText ) =
             if simulating then
@@ -2231,7 +2281,7 @@ viewReady shared model t locale zone now latest devices =
 
         -- Batteries and banks live in the storage panel (the 24 V bank opens its batteries), not in this list.
         panelDevices =
-            devices |> List.filter (\d -> d.kind == "felicity_inverter" || (not (Devices.isBatteryDevice d) && d.kind /= "jbd_bms" && d.kind /= "battery_bank"))
+            devices |> List.filter (\d -> d.kind == "felicity_inverter" || (not (Devices.isBatteryDevice d) && d.kind /= "jbd_bms" && d.kind /= "battery_bank" && d.kind /= "unipower_bms"))
 
         hasPhoto =
             model.photo /= Nothing
@@ -2318,8 +2368,19 @@ viewReady shared model t locale zone now latest devices =
 
               else
                 []
-            , case ( model.bankOpen, bankDevice ) of
-                ( True, Just bd ) ->
+            , case ( model.bankOpen, bankDevice, mainBankDevice ) of
+                ( Just "main", _, Just md ) ->
+                    [ BankDetail.viewUnipower shared
+                        { bank = md
+                        , latest = latest
+                        , bms = storage.banks.main |> Maybe.andThen .bms
+                        , now = now
+                        , onClose = CloseBank
+                        , noOp = NoOp
+                        }
+                    ]
+
+                ( Just "b24", Just bd, _ ) ->
                     [ BankDetail.view shared
                         { bank = bd
                         , devices = devices

@@ -315,7 +315,7 @@ deviceStatus t r now switchOverride =
     else if t == "srne_controller" then
         srneStatus val switchOverride
 
-    else if t == "jbd_bms" || t == "battery_bank" then
+    else if t == "jbd_bms" || t == "battery_bank" || t == "unipower_bms" then
         let
             pct =
                 val "battery_soc"
@@ -601,6 +601,7 @@ typeFirst t =
             , ( "ecoflow_delta", "🔋" )
             , ( "lifepo4_battery", "🔋" )
             , ( "jbd_bms", "🔋" )
+            , ( "unipower_bms", "🔋" )
             , ( "battery_bank", "🔋" )
             , ( "felicity_inverter", "⚡" )
             , ( "srne_controller", "🔆" )
@@ -708,6 +709,7 @@ deviceTypeLabel t =
             , ( "label_printer", "Label printer" )
             , ( "server", "Server" )
             , ( "jbd_bms", "Bluetooth battery" )
+            , ( "unipower_bms", "Battery bank (RS485)" )
             , ( "battery_bank", "Battery bank (estimate)" )
             ]
         )

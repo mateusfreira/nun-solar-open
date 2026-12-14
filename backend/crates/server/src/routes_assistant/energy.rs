@@ -245,7 +245,7 @@ pub fn resolve_load(deps: &ToolDeps, args: &Map<String, Value>) -> Result<Map<St
     Ok(super::intents::obj(json!({"name": "a 1 kW load", "watts": 1000, "source": "typical"})))
 }
 
-const NOT_A_LOAD: &[&str] = &["lifepo4_battery", "felicity_inverter", "ecoflow_delta", "srne_controller", "virtual", "jbd_bms", "battery_bank"];
+const NOT_A_LOAD: &[&str] = &["lifepo4_battery", "felicity_inverter", "ecoflow_delta", "srne_controller", "virtual", "jbd_bms", "battery_bank", "unipower_bms"];
 
 /// Storage and power-electronics devices are not a load ("battery_runtime(device: Banco Principal)").
 fn drop_non_load(deps: &ToolDeps, mut args: Map<String, Value>) -> Map<String, Value> {

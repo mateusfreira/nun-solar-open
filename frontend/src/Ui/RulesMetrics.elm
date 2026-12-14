@@ -82,6 +82,12 @@ metrics =
     , ( "bms_charge_fet", "BMS Allows Charging (1/0)" )
     , ( "bms_discharge_fet", "BMS Allows Discharging (1/0)" )
     , ( "bms_balancing_bits", "BMS Balancing Cells (0 = none)" )
+    , ( "battery_soh", "Battery Health (%)" )
+    , ( "bms_charge_voltage", "BMS Charge Voltage (V)" )
+    , ( "bms_low_voltage_cutoff", "BMS Low-Voltage Cut-off (V)" )
+    , ( "bms_charge_current_limit", "BMS Charge Current Limit (A)" )
+    , ( "bms_pack_count", "Packs Linked" )
+    , ( "bms_status", "BMS Status (raw)" )
     , ( "branch_current", "Measured String Current (A)" )
     , ( "series_voltage_delta", "Difference Between Series Batteries (V)" )
     , ( "series_current_delta", "Current Difference Between Series Batteries (A)" )
@@ -402,6 +408,9 @@ deviceMetrics deviceId deviceType =
 
                 Just "jbd_bms" ->
                     [ "battery_soc", "battery_voltage", "battery_current", "battery_power", "battery_remaining_ah", "battery_temperature", "cell_voltage_min", "cell_voltage_max", "cell_voltage_delta", "bms_protection_bits", "bms_charge_fet", "bms_discharge_fet", "battery_cycles", "battery_capacity_ah", "battery_full_capacity_ah", "bms_balancing_bits" ]
+
+                Just "unipower_bms" ->
+                    [ "battery_soc", "battery_voltage", "battery_current", "battery_power", "battery_temperature", "battery_remaining_ah", "battery_soh", "bms_pack_count", "bms_charge_current_limit", "bms_charge_voltage", "bms_low_voltage_cutoff", "battery_capacity_ah", "bms_status" ]
 
                 Just "battery_bank" ->
                     [ "battery_soc", "battery_voltage", "battery_current", "battery_power", "battery_remaining_ah", "battery_temperature", "bank_batteries_reporting", "bms_protection_bits", "cell_voltage_min", "cell_voltage_max", "cell_voltage_delta", "series_voltage_delta", "series_current_delta", "series_soc_delta", "branch_current" ]

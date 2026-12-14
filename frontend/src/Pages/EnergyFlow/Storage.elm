@@ -22,6 +22,7 @@ module Pages.EnergyFlow.Storage exposing
     , forecastDecoder
     , interpolateSoc
     , lifepo4Map
+    , mainBankDeviceFor
     , mainBatteryDevice
     , readStorageConfig
     , rowsDecoder
@@ -32,6 +33,8 @@ module Pages.EnergyFlow.Storage exposing
   - main bank → the battery device linked to the inverter (role "battery")
   - 24V bank → the SRNE controller; with socSource "bank" its % comes from a
     `battery_bank` device (the estimate made from the batteries that can be read)
+  - main bank with socSource "bank" → its % comes from the `unipower_bms`
+    device named by `bankDeviceId` (the bank's own BMS, every pack measured)
   - EcoFlow → the EcoFlow device
 
 -}
@@ -88,6 +91,13 @@ type alias BankSoc =
     , updatedAt : Maybe Int
     , reporting : Int
     , total : Int
+
+    -- True when every battery of the bank is read (a Unipower master reports the
+    -- whole bank): the % is measured, not estimated from some of the batteries.
+    , measured : Bool
+
+    -- The bank's voltage from the same device (Nothing when it has none).
+    , voltageV : Maybe Float
     }
 
 
@@ -315,13 +325,57 @@ interpolateSoc voltage map =
             0
 
 
-{-| The estimate of a battery_bank device, judged by its age.
+stateByAge : Int -> Maybe Int -> BmsState
+stateByAge now at =
+    case at of
+        Just t ->
+            if now - t <= bmsFreshMs then
+                Fresh
+
+            else if now - t <= bmsHeldMs then
+                Held
+
+            else
+                Silent
+
+        Nothing ->
+            Silent
+
+
+{-| A `unipower_bms` bank: its master reports the whole bank, every pack included.
+-}
+unipowerSoc : Readings -> Device -> Int -> BankSoc
+unipowerSoc latest dev now =
+    let
+        soc =
+            Api.metric dev.id "battery_soc" latest
+
+        packs =
+            Api.metric dev.id "bms_pack_count" latest |> Maybe.map (.value >> round >> max 0) |> Maybe.withDefault 0
+    in
+    { deviceId = dev.id
+    , state = stateByAge now (Maybe.map .timestamp soc)
+    , socPct = Maybe.map .value soc
+    , updatedAt = Maybe.map .timestamp soc
+    , reporting = packs
+    , total = packs
+    , measured = True
+    , voltageV = Api.metric dev.id "battery_voltage" latest |> Maybe.map .value
+    }
+
+
+{-| The estimate of a battery_bank device (or the measured % of a
+`unipower_bms` bank), judged by its age.
 -}
 bankSoc : Readings -> Maybe Device -> Int -> Maybe BankSoc
 bankSoc latest bankDev now =
     bankDev
         |> Maybe.andThen
             (\dev ->
+              if dev.kind == "unipower_bms" then
+                Just (unipowerSoc latest dev now)
+
+              else
                 BatteryBank.readConfig dev.metadata
                     |> Maybe.map
                         (\cfg ->
@@ -363,6 +417,8 @@ bankSoc latest bankDev now =
                                     Nothing ->
                                         cov.monitored
                             , total = cov.batteries
+                            , measured = False
+                            , voltageV = Api.metric dev.id "battery_voltage" latest |> Maybe.map .value
                             }
                         )
             )
@@ -427,6 +483,33 @@ bankDeviceFor devices =
 
                         Nothing ->
                             find (\d -> d.kind == "battery_bank") enabled
+            )
+
+
+{-| The device the main bank takes its % from: socSource "bank" on the main
+battery device, `bankDeviceId` naming it (a `unipower_bms` read over RS485, or
+a `battery_bank`); without an id, the first enabled one of those types.
+-}
+mainBankDeviceFor : List Device -> Maybe Device
+mainBankDeviceFor devices =
+    let
+        enabled =
+            List.filter .enabled devices
+    in
+    mainBatteryDevice devices
+        |> Maybe.andThen readStorageConfig
+        |> Maybe.andThen
+            (\cfg ->
+                if cfg.socSource /= "bank" then
+                    Nothing
+
+                else
+                    case cfg.bankDeviceId of
+                        Just id ->
+                            find (\d -> d.id == id) enabled
+
+                        Nothing ->
+                            find (\d -> List.member d.kind [ "battery_bank", "unipower_bms" ]) enabled
             )
 
 
@@ -621,7 +704,7 @@ compute inp =
                     )
 
         banks =
-            { main = bank "main" mainCfg batteryDev (Maybe.map .id fel) Nothing mainMap Nothing
+            { main = bank "main" mainCfg batteryDev (Maybe.map .id fel) Nothing mainMap (bankSoc inp.latest (mainBankDeviceFor inp.devices) inp.now)
             , b24 = bank "b24" b24Cfg srn (Maybe.map .id srn) inp.v24Hist Nothing (bankSoc inp.latest (bankDeviceFor inp.devices) inp.now)
             , eco = bank "eco" ecoCfg eco (Maybe.map .id eco) Nothing Nothing Nothing
             }

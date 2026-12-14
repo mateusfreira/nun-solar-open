@@ -172,6 +172,7 @@ pub fn device_list(devices: &[Device]) -> String {
             "ecoflow_delta" => "power station",
             "intelbras_camera" | "onvif_camera" | "nest_camera" => "camera",
             "lifepo4_battery" | "jbd_bms" => "battery",
+            "unipower_bms" => "battery bank",
             "battery_bank" => "battery bank",
             _ => return None,
         })

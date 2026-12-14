@@ -6,7 +6,9 @@
 //! [`Host`] over its store and live publisher, and wraps each connector's
 //! `run` future into its collector manager.
 
+pub mod modbus;
 pub mod mqtt;
+pub mod slow;
 pub mod tls;
 
 use std::collections::BTreeMap;

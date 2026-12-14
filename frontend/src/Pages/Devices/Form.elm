@@ -15,6 +15,7 @@ module Pages.Devices.Form exposing
     , payload
     , set
     , splitList
+    , unipowerHostInvalid
     , validate
     )
 
@@ -42,6 +43,7 @@ deviceTypes =
     , ( "bambu_printer", "Bambu Lab 3D Printer" )
     , ( "label_printer", "Label printer (Bluetooth)" )
     , ( "jbd_bms", "Bluetooth battery (XiaoXiang / JBD BMS)" )
+    , ( "unipower_bms", "Unipower battery bank (RS485)" )
     , ( "battery_bank", "Battery bank (estimated from its batteries)" )
     , ( "server", "Server (homelab laptop)" )
     ]
@@ -90,6 +92,9 @@ defaults =
         , ( "bambu_accessCode", "" )
         , ( "jbd_address", "" )
         , ( "jbd_name", "" )
+        , ( "unipower_host", "" )
+        , ( "unipower_port", "7020" )
+        , ( "unipower_slaveId", "1" )
         , ( "label_name", "9525#" )
         , ( "label_model", "WP9525" )
         , ( "label_widthMm", "14" )
@@ -327,6 +332,27 @@ buildConnectionInfo f =
             , ( "name", nonEmpty (String.trim (g "jbd_name")) |> Maybe.map str )
             ]
 
+    else if t == "unipower_bms" then
+        let
+            intIn lo hi fallback x =
+                jsParseInt (String.trim x)
+                    |> Maybe.andThen
+                        (\n ->
+                            if n >= lo && n <= hi then
+                                Just n
+
+                            else
+                                Nothing
+                        )
+                    |> Maybe.withDefault fallback
+        in
+        E.object
+            [ ( "type", str "unipower_rs485" )
+            , ( "host", str (String.trim (g "unipower_host")) )
+            , ( "port", E.int (intIn 1 65535 7020 (g "unipower_port")) )
+            , ( "slaveId", E.int (intIn 1 247 1 (g "unipower_slaveId")) )
+            ]
+
     else if t == "battery_bank" then
         E.object [ ( "type", str "virtual" ) ]
 
@@ -529,6 +555,12 @@ fromDevice d =
                 |> set "jbd_address" (cOr "address" "")
                 |> set "jbd_name" (cOr "name" "")
 
+        "unipower_bms" ->
+            f0
+                |> set "unipower_host" (cOr "host" "")
+                |> set "unipower_port" (cOr "port" "7020")
+                |> set "unipower_slaveId" (cOr "slaveId" "1")
+
         "battery_bank" ->
             f0
 
@@ -585,6 +617,13 @@ isJbdAddress s =
         && (List.range 0 4 |> List.all (\i -> List.member (String.slice (i * 3 + 2) (i * 3 + 3) s) [ ":", "-" ]))
 
 
+{-| Stands for the translated "devices.unipower.hostInvalid" (the page swaps it in).
+-}
+unipowerHostInvalid : String
+unipowerHostInvalid =
+    "devices.unipower.hostInvalid"
+
+
 {-| The first problem with the form, as the original words it (Nothing = save).
 `isNew`: adding, not editing. The two translated messages: "devices.jbd.addressInvalid"
 and "devices.payback.needs" (a device counted for payback needs a price and a purchase date).
@@ -604,6 +643,20 @@ validate isNew msgs f =
         ct =
             g "felicity_connectionType"
 
+        inRange lo hi x =
+            case
+                if String.all Char.isDigit (String.trim x) then
+                    String.toInt (String.trim x)
+
+                else
+                    Nothing
+            of
+                Just n ->
+                    n >= lo && n <= hi
+
+                Nothing ->
+                    False
+
         checks =
             [ ( blank "name", "Name is required" )
             , ( t == "felicity_inverter" && ct == "solarman_v5" && blank "felicity_host", "Dongle IP is required for Solarman V5" )
@@ -620,6 +673,8 @@ validate isNew msgs f =
             , ( t == "label_printer" && blank "label_name", "Bluetooth name is required" )
             , ( t == "jbd_bms" && not (isJbdAddress (String.trim (g "jbd_address"))), msgs.jbdInvalid )
             , ( f.paybackEnabled && (not ((jsParseFloat (g "payback_price") |> Maybe.withDefault 0) > 0) || g "payback_date" == ""), msgs.paybackNeeds )
+            , ( t == "unipower_bms" && blank "unipower_host", unipowerHostInvalid )
+            , ( t == "unipower_bms" && not (inRange 1 65535 (g "unipower_port") && inRange 1 247 (g "unipower_slaveId")), "Port must be 1–65535 and battery ID 1–247" )
             , ( String.startsWith "tuya_" t && blank "tuya_deviceId", "Tuya Device ID is required" )
             ]
     in

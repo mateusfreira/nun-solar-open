@@ -506,7 +506,7 @@ deviceStatus t r now switchOverride =
             Nothing ->
                 srneRest stuck r switchOverride
 
-    else if t == "jbd_bms" || t == "battery_bank" then
+    else if t == "jbd_bms" || t == "battery_bank" || t == "unipower_bms" then
         let
             pct =
                 v "battery_soc"
@@ -746,6 +746,9 @@ typeFirst t =
         "jbd_bms" ->
             Just "🔋"
 
+        "unipower_bms" ->
+            Just "🔋"
+
         "battery_bank" ->
             Just "🔋"
 
@@ -954,6 +957,9 @@ deviceTypeLabel t =
         "jbd_bms" ->
             "Bluetooth battery"
 
+        "unipower_bms" ->
+            "Battery bank (RS485)"
+
         "battery_bank" ->
             "Battery bank (estimate)"
 
@@ -1024,6 +1030,12 @@ metrics =
     , ( "bms_charge_fet", "BMS Allows Charging (1/0)" )
     , ( "bms_discharge_fet", "BMS Allows Discharging (1/0)" )
     , ( "bms_balancing_bits", "BMS Balancing Cells (0 = none)" )
+    , ( "battery_soh", "Battery Health (%)" )
+    , ( "bms_charge_voltage", "BMS Charge Voltage (V)" )
+    , ( "bms_low_voltage_cutoff", "BMS Low-Voltage Cut-off (V)" )
+    , ( "bms_charge_current_limit", "BMS Charge Current Limit (A)" )
+    , ( "bms_pack_count", "Packs Linked" )
+    , ( "bms_status", "BMS Status (raw)" )
     , ( "branch_current", "Measured String Current (A)" )
     , ( "series_voltage_delta", "Difference Between Series Batteries (V)" )
     , ( "series_current_delta", "Current Difference Between Series Batteries (A)" )

@@ -41,6 +41,7 @@ pub fn kind_words(kind: &str) -> &'static [&'static str] {
         "tuya_sensor" => &["sensor"],
         "lifepo4_battery" => &["bateria", "battery", "banco"],
         "jbd_bms" => &["bateria", "battery", "bms", "xiaoxiang"],
+        "unipower_bms" => &["bateria", "battery", "banco", "bank", "bms", "unipower"],
         "battery_bank" => &["banco", "bank", "bateria", "battery"],
         _ => &[],
     }

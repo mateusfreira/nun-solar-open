@@ -337,7 +337,7 @@ bankEstimate =
                 Expect.all
                     [ \_ ->
                         Expect.equal (Storage.bankSoc (at 20000 []) (Just bank) now)
-                            (Just { deviceId = "bank-24v", state = Storage.Fresh, socPct = Just 79, updatedAt = Just (now - 20000), reporting = 2, total = 5 })
+                            (Just { deviceId = "bank-24v", state = Storage.Fresh, socPct = Just 79, updatedAt = Just (now - 20000), reporting = 2, total = 5, measured = False, voltageV = Nothing })
                     , \_ -> Expect.equal (state (at Storage.bmsFreshMs [])) (Just Storage.Fresh)
                     , \_ -> Expect.equal (state (at (Storage.bmsFreshMs + 1000) [])) (Just Storage.Held)
                     , \_ -> Expect.equal (state (at Storage.bmsHeldMs [])) (Just Storage.Held)
@@ -347,7 +347,7 @@ bankEstimate =
         , test "never estimated is silent, with nothing to show" <|
             \_ ->
                 Expect.equal (Storage.bankSoc Dict.empty (Just bank) now)
-                    (Just { deviceId = "bank-24v", state = Storage.Silent, socPct = Nothing, updatedAt = Nothing, reporting = 2, total = 5 })
+                    (Just { deviceId = "bank-24v", state = Storage.Silent, socPct = Nothing, updatedAt = Nothing, reporting = 2, total = 5, measured = False, voltageV = Nothing })
         , test "says how many batteries the estimate was made from" <|
             \_ ->
                 Expect.equal

@@ -22,6 +22,7 @@ pub mod device_type {
     pub const SERVER: &str = "server";
     pub const JBD_BMS: &str = "jbd_bms";
     pub const BATTERY_BANK: &str = "battery_bank";
+    pub const UNIPOWER_BMS: &str = "unipower_bms";
     pub const VIRTUAL: &str = "virtual";
 }
 

@@ -34,6 +34,8 @@ runtime.ts): the three banks, each configured in its device's
     its % counted by the server (`/soc-estimate`)
   - 24V bank → the SRNE controller; with socSource "bank" its % comes from a
     `battery_bank` device while that estimate is recent
+  - main bank with socSource "bank" → the % of a `unipower_bms` (or
+    `battery_bank`) device while it is recent
   - EcoFlow → the EcoFlow device
 
 -}
@@ -119,7 +121,7 @@ bankSocPct : Readings -> Maybe Device -> Int -> Maybe Float
 bankSocPct latest bankDev now =
     case bankDev of
         Just dev ->
-            if hasBankConfig dev then
+            if hasBankConfig dev || dev.kind == "unipower_bms" then
                 Api.metric dev.id "battery_soc" latest
                     |> Maybe.andThen
                         (\r ->
@@ -223,7 +225,7 @@ type alias Inputs =
 
 {-| The devices the storage picture is made from: inverter, EcoFlow, SRNE, the main battery, the 24 V bank estimate.
 -}
-devicesFor : List Device -> { fel : Maybe Device, eco : Maybe Device, srn : Maybe Device, battery : Maybe Device, bank : Maybe Device }
+devicesFor : List Device -> { fel : Maybe Device, eco : Maybe Device, srn : Maybe Device, battery : Maybe Device, bank : Maybe Device, mainBank : Maybe Device }
 devicesFor devices =
     let
         enabled =
@@ -262,8 +264,26 @@ devicesFor devices =
 
                 Nothing ->
                     Nothing
+
+        -- The main bank read through its batteries' BMS (a unipower_bms on RS485), when set up to use one.
+        mainBank =
+            case battery |> Maybe.andThen readStorageConfig of
+                Just cfg ->
+                    if cfg.socSource == "bank" then
+                        case cfg.bankDeviceId of
+                            Just id ->
+                                first (\d -> d.id == id)
+
+                            Nothing ->
+                                first (\d -> List.member d.kind [ "battery_bank", "unipower_bms" ])
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
     in
-    { fel = fel, eco = first (\d -> d.kind == "ecoflow_delta"), srn = srn, battery = battery, bank = bank }
+    { fel = fel, eco = first (\d -> d.kind == "ecoflow_delta"), srn = srn, battery = battery, bank = bank, mainBank = mainBank }
 
 
 median : List Float -> Maybe Float
@@ -445,7 +465,7 @@ compute zone now latest devices inputs =
                     Nothing
 
         main =
-            bank "main" ds.battery ds.fel Nothing (ds.battery |> Maybe.andThen voltageMapOf) Nothing
+            bank "main" ds.battery ds.fel Nothing (ds.battery |> Maybe.andThen voltageMapOf) (bankSocPct latest ds.mainBank now)
 
         b24 =
             bank "b24" ds.srn ds.srn inputs.v24Hist Nothing (bankSocPct latest ds.bank now)

@@ -1345,6 +1345,7 @@ dependencies = [
  "nunsolar-store",
  "nunsolar-tcl",
  "nunsolar-tuya",
+ "nunsolar-unipower",
  "rand 0.8.8",
  "regex",
  "reqwest",
@@ -1434,6 +1435,17 @@ dependencies = [
  "serde_json",
  "sha2",
  "socket2",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nunsolar-unipower"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nunsolar-collector-common",
+ "nunsolar-core",
  "tokio",
  "tracing",
 ]

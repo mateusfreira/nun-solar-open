@@ -14,6 +14,7 @@ mod onvif;
 mod srne;
 mod tcl;
 mod tuya;
+mod unipower;
 pub mod util;
 
 use std::sync::Arc;
@@ -58,6 +59,7 @@ pub fn factory(host: HostRef) -> Factory {
             "bambu_printer" => bambu::collector(&d, &host),
             "intelbras_camera" => onvif::collector(&d, &host),
             "jbd_bms" => jbd::collector(&d, &host),
+            "unipower_bms" => unipower::collector(&d),
             _ => return None,
         };
         Some(match built {

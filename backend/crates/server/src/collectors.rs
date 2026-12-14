@@ -69,6 +69,7 @@ pub fn collector_key(d: &Device) -> String {
         "byd_car" => "byd",
         "bambu_printer" => "bambu",
         "jbd_bms" => "jbd",
+        "unipower_bms" => "unipower",
         _ => "unknown",
     };
     format!("{prefix}:{}", d.id)

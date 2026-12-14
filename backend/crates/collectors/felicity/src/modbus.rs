@@ -8,52 +8,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-pub fn crc16modbus(buf: &[u8]) -> u16 {
-    let mut crc: u16 = 0xffff;
-    for b in buf {
-        crc ^= *b as u16;
-        for _ in 0..8 {
-            if crc & 1 != 0 {
-                crc = (crc >> 1) ^ 0xa001;
-            } else {
-                crc >>= 1;
-            }
-        }
-    }
-    crc
-}
-
-/// A Modbus RTU read request (FC 0x03 holding / 0x04 input) with its CRC.
-pub fn build_modbus_rtu_frame(slave_id: u8, function_code: u8, start_addr: u16, quantity: u16) -> Vec<u8> {
-    let mut f = vec![slave_id, function_code];
-    f.extend_from_slice(&start_addr.to_be_bytes());
-    f.extend_from_slice(&quantity.to_be_bytes());
-    let crc = crc16modbus(&f);
-    f.extend_from_slice(&crc.to_le_bytes()); // CRC is little-endian in RTU
-    f
-}
-
-/// Register values of an RTU read response (FC 0x03 / 0x04).
-pub fn parse_modbus_read_response(r: &[u8]) -> anyhow::Result<Vec<u16>> {
-    if r.len() < 5 {
-        anyhow::bail!("Modbus response too short: {} bytes", r.len());
-    }
-    let fc = r[1];
-    if fc & 0x80 != 0 {
-        anyhow::bail!("Modbus error: FC=0x{:x} error=0x{:x}", fc & 0x7f, r[2]);
-    }
-    let byte_count = r[2] as usize;
-    let data_end = 3 + byte_count;
-    if r.len() < data_end + 2 {
-        anyhow::bail!("Modbus response truncated: expected {}, got {}", data_end + 2, r.len());
-    }
-    let expected = crc16modbus(&r[..data_end]);
-    let received = u16::from_le_bytes([r[data_end], r[data_end + 1]]);
-    if expected != received {
-        anyhow::bail!("Modbus CRC mismatch: expected 0x{expected:x}, got 0x{received:x}");
-    }
-    Ok(r[3..data_end].chunks(2).map(|c| u16::from_be_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect())
-}
+pub use nunsolar_collector_common::modbus::{build_modbus_rtu_frame, crc16modbus, parse_modbus_read_response};
 
 /// A Modbus TCP read request (MBAP header + PDU).
 pub fn build_modbus_tcp_frame(transaction: u16, unit: u8, function_code: u8, start_addr: u16, quantity: u16) -> Vec<u8> {

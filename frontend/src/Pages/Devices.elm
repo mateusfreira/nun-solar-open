@@ -460,7 +460,17 @@ update shared msg model =
                 isNew =
                     model.editing == Just New
             in
-            case Form.validate isNew { jbdInvalid = Shared.t shared "devices.jbd.addressInvalid", paybackNeeds = Shared.t shared "devices.payback.needs" } form of
+            case
+                Form.validate isNew { jbdInvalid = Shared.t shared "devices.jbd.addressInvalid", paybackNeeds = Shared.t shared "devices.payback.needs" } form
+                    |> Maybe.map
+                        (\e ->
+                            if e == Form.unipowerHostInvalid then
+                                Shared.t shared e
+
+                            else
+                                e
+                        )
+            of
                 Just problem ->
                     just { model | error = problem }
 
@@ -848,6 +858,16 @@ typeSection shared model =
             , txt (Shared.t shared "devices.jbd.name") "jbd_name" "DP04S014L4S100A" "jbd-name-input" model
             ]
         , hint [ testid "jbd-hint" ] [ text (Shared.t shared "devices.jbd.hint") ]
+        ]
+
+    else if t == "unipower_bms" then
+        [ section (Shared.t shared "devices.unipower.section")
+        , grid
+            [ txt (Shared.t shared "devices.unipower.host") "unipower_host" "100.108.160.34" "unipower-host-input" model
+            , txt (Shared.t shared "devices.unipower.port") "unipower_port" "7020" "unipower-port-input" model
+            , txt (Shared.t shared "devices.unipower.slave") "unipower_slaveId" "1" "unipower-slave-input" model
+            ]
+        , hint [ testid "unipower-hint" ] [ text (Shared.t shared "devices.unipower.hint") ]
         ]
 
     else if t == "battery_bank" then
