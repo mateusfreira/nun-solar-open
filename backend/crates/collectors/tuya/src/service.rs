@@ -14,6 +14,7 @@ use tokio::sync::Notify;
 use crate::collector::{OnIpStale, TuyaCollector, TuyaFallback};
 use crate::local::{LocalOptions, TuyaLocalClient};
 use crate::scanner::{scan_local_devices, ScannedTuyaDevice};
+use crate::cloud::TuyaCloudUsage;
 use crate::{DpStatus, TuyaClient, TuyaCloudClient, UsageStore, CLOUD_POLL_FLOOR_MS, DEFAULT_BASE_URL, DEFAULT_TUYA_DAILY_BUDGET};
 
 pub const DAY_KEY: &str = "tuya_cloud_usage_day";
@@ -90,6 +91,24 @@ pub fn cloud_client(host: &HostRef) -> Option<Arc<TuyaCloudClient>> {
     Some(c)
 }
 
+/// Today's cloud spend as `/api/tuya-bridge` reports it (`cloudUsage`): null without cloud keys.
+pub fn cloud_usage(host: &HostRef) -> Value {
+    cloud_client(host).map_or(Value::Null, |c| usage_json(&c.usage()))
+}
+
+/// `cloudUsage` on the wire: camelCase, pause times as ISO-8601 UTC (what a browser parses).
+pub fn usage_json(u: &TuyaCloudUsage) -> Value {
+    let iso = |ms: i64| chrono::DateTime::from_timestamp_millis(ms).map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+    json!({
+        "day": u.day,
+        "calls": u.calls,
+        "budget": u.budget,
+        "commandReserve": u.command_reserve,
+        "pausedUntil": u.paused_until.and_then(iso),
+        "readsPausedUntil": u.reads_paused_until.and_then(iso),
+    })
+}
+
 /// A throwaway client for keys being tried (onboarding), counted against the same budget.
 pub fn candidate_client(host: &HostRef, keys: &CloudKeys) -> TuyaCloudClient {
     TuyaCloudClient::http(&keys.access_key, &keys.secret_key, &keys.base_url, daily_budget(&host.settings()), Some(Arc::new(HostUsageStore(host.clone()))))
@@ -163,7 +182,7 @@ pub fn build_collector(d: &Device, host: &HostRef) -> Result<TuyaCollector, Stri
     let cloud = cloud_client(host);
     if is_cloud(d) {
         let c = cloud.ok_or_else(|| "The Tuya cloud keys are not configured, so a device read through the cloud cannot be read. Connect Tuya first.".to_string())?;
-        return Ok(TuyaCollector::new(&d.id, &tuya_id, dp_mapping, cloud_interval(&s), c, None));
+        return Ok(TuyaCollector::new(&d.id, &tuya_id, dp_mapping, cloud_interval(&s), c, None).with_cloud_mode());
     }
     let local = local_client(d)?.ok_or_else(|| "The local key or the network address of this Tuya device is missing.".to_string())?;
     let fallback = cloud.map(|c| TuyaFallback { client: c as Arc<dyn TuyaClient>, poll_interval: cloud_interval(&s) });
@@ -375,6 +394,26 @@ mod tests {
         let e = build_collector(&device("l", json!({"type":"tuya_local","deviceId":"x"})), &host).err().unwrap();
         assert!(e.contains("local key or the network address"));
         assert!(build_collector(&device("ok", json!({"type":"tuya_local","deviceId":"x","localKey":"0123456789abcdef","ip":"10.0.0.2","port":7001})), &host).is_ok());
+    }
+
+    #[test]
+    fn cloud_usage_is_reported_as_the_bridge_route_sends_it() {
+        let midnight = chrono::DateTime::parse_from_rfc3339("2026-12-15T00:00:00Z").unwrap().timestamp_millis();
+        let u = TuyaCloudUsage { day: "2026-12-14".into(), calls: 452, budget: 500, command_reserve: 50, paused_until: None, reads_paused_until: Some(midnight) };
+        assert_eq!(
+            usage_json(&u),
+            json!({"day": "2026-12-14", "calls": 452, "budget": 500, "commandReserve": 50, "pausedUntil": null, "readsPausedUntil": "2026-12-15T00:00:00.000Z"})
+        );
+        // No cloud keys: nothing to report.
+        let host: HostRef = MemHost::with_settings(&[]);
+        assert_eq!(cloud_usage(&host), Value::Null);
+        // With keys: today's persisted count against the budget, a tenth of it kept for commands.
+        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        let host: HostRef =
+            MemHost::with_settings(&[("tuya_access_key", "usage-ak"), ("tuya_secret_key", "sk"), ("tuya_cloud_daily_budget", "200"), (DAY_KEY, today.as_str()), (COUNT_KEY, "30")]);
+        let v = cloud_usage(&host);
+        assert_eq!((&v["day"], &v["calls"], &v["budget"], &v["commandReserve"]), (&json!(today), &json!(30), &json!(200), &json!(20)));
+        assert_eq!((&v["pausedUntil"], &v["readsPausedUntil"]), (&Value::Null, &Value::Null));
     }
 
     #[test]

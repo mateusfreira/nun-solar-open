@@ -22,3 +22,7 @@ hex.workspace = true
 rand.workspace = true
 chrono.workspace = true
 socket2 = { version = "0.6", features = ["all"] }
+
+[dev-dependencies]
+# Paused time: the cloud spacing tests run hours of polling in milliseconds.
+tokio = { workspace = true, features = ["test-util"] }

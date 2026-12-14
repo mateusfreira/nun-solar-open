@@ -35,7 +35,7 @@ pub fn host(store: &Store, live: &Publisher, default_timezone: &str) -> HostRef 
     Arc::new(ServerHost { store: store.clone(), live: live.clone(), default_timezone: default_timezone.to_string() })
 }
 
-fn host_of(app: &App) -> HostRef {
+pub(crate) fn host_of(app: &App) -> HostRef {
     host(&app.store, &app.live, &app.cfg.server.timezone)
 }
 

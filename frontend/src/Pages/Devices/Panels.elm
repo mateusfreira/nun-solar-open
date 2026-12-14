@@ -4,12 +4,15 @@ module Pages.Devices.Panels exposing
     , BridgeState
     , ServersMsg
     , ServersState
+    , Usage
+    , bridgeDecoder
     , initBridge
     , initServers
     , pollServers
     , isoToMillis
     , updateBridge
     , updateServers
+    , usageNote
     , viewBridge
     , viewServers
     )
@@ -45,8 +48,28 @@ type alias BridgeDevice =
     }
 
 
+{-| Today's Tuya cloud calls against the daily budget. `pausedUntil`: every
+call is refused until then. `readsPausedUntil`: only readings are refused, the
+calls left are kept for switch commands.
+-}
 type alias Usage =
-    { calls : Int, budget : Int, pausedUntil : Maybe String }
+    { calls : Int, budget : Int, pausedUntil : Maybe String, readsPausedUntil : Maybe String }
+
+
+{-| What the usage line says after the count. `clock` turns the server's ISO
+time into the local HH:MM.
+-}
+usageNote : (String -> String) -> Usage -> String
+usageNote clock u =
+    case ( u.pausedUntil, u.readsPausedUntil ) of
+        ( Just until, _ ) ->
+            " — budget spent, cloud calls paused until " ++ clock until
+
+        ( Nothing, Just until ) ->
+            " — readings paused until " ++ clock until ++ ", the last " ++ String.fromInt (u.budget - u.calls) ++ " calls are kept for switch commands"
+
+        ( Nothing, Nothing ) ->
+            " — the server stops calling the cloud at the budget until midnight UTC"
 
 
 type alias Bridge =
@@ -89,10 +112,11 @@ bridgeDecoder =
         (D.oneOf [ D.field "cloud" (D.list (D.field "name" D.string)), D.succeed [] ])
         (D.maybe
             (D.field "cloudUsage"
-                (D.map3 Usage
+                (D.map4 Usage
                     (D.field "calls" D.int)
                     (D.field "budget" D.int)
                     (D.oneOf [ D.field "pausedUntil" (D.nullable D.string), D.succeed Nothing ])
+                    (D.oneOf [ D.field "readsPausedUntil" (D.nullable D.string), D.succeed Nothing ])
                 )
             )
         )
@@ -306,11 +330,15 @@ bridgeBody shared d =
                     else
                         DA.jsRound (toFloat u.calls / toFloat u.budget * 100)
 
+                -- Readings stop before the budget is spent: the calls left are kept for switch commands.
+                readsPaused =
+                    u.pausedUntil == Nothing && u.readsPausedUntil /= Nothing
+
                 color =
                     if u.pausedUntil /= Nothing then
                         "var(--danger, #d33)"
 
-                    else if pct >= 80 then
+                    else if readsPaused || pct >= 80 then
                         "var(--warning, #d98a00)"
 
                     else
@@ -322,6 +350,13 @@ bridgeBody shared d =
                 , attribute "data-budget" (String.fromInt u.budget)
                 , attribute "data-paused"
                     (if u.pausedUntil /= Nothing then
+                        "true"
+
+                     else
+                        "false"
+                    )
+                , attribute "data-reads-paused"
+                    (if readsPaused then
                         "true"
 
                      else
@@ -339,13 +374,7 @@ bridgeBody shared d =
                         ++ " ("
                         ++ String.fromInt pct
                         ++ "%)"
-                        ++ (case u.pausedUntil of
-                                Just until ->
-                                    " — budget spent, cloud calls paused until " ++ (isoToMillis until |> Maybe.map (TimeFmt.hhmm shared.zone) |> Maybe.withDefault until)
-
-                                Nothing ->
-                                    " — the server stops calling the cloud at the budget until midnight UTC"
-                           )
+                        ++ usageNote (\until -> isoToMillis until |> Maybe.map (TimeFmt.hhmm shared.zone) |> Maybe.withDefault until) u
                     )
                 ]
     in

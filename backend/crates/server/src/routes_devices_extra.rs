@@ -338,8 +338,8 @@ async fn tuya_bridge(Extension(app): Ext) -> Response {
         }
     });
     let reachable: HashMap<String, bool> = futures_util::future::join_all(probes).await.into_iter().collect();
-    // Today's cloud spend, as the Tuya connector records it (null without cloud credentials).
-    let usage = setting(&app, "tuya_cloud_usage").and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
+    // Today's cloud spend, from the live Tuya client (null without cloud keys, and in the demo).
+    let usage = if demo { Value::Null } else { nunsolar_tuya::service::cloud_usage(&crate::connectors::host_of(&app)) };
     Json(bridge_overview(&devices, &reachable, usage)).into_response()
 }
 
