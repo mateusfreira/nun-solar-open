@@ -17,6 +17,7 @@ mod routes_cast;
 mod routes_assistant;
 mod routes_offgrid;
 mod routes_payback;
+mod energy_forecast;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -92,6 +93,10 @@ async fn start_instance(cfg: Config, store: Store, live: Publisher) -> Arc<App> 
     if !app.cfg.server.read_only {
         routes_cameras::start(&app);
         routes_dashboard::start(&app);
+        // Main-bank forecast learned from the batteries' BMS (not in the simulated demo home).
+        if !app.is_demo() {
+            energy_forecast::start(&app);
+        }
     }
     app
 }

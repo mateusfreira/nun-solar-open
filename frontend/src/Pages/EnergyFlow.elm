@@ -20,6 +20,7 @@ import I18n
 import Json.Decode as D
 import Pages.EnergyFlow.BankDetail as BankDetail
 import Pages.EnergyFlow.Controls as Controls
+import Pages.EnergyFlow.Forecast as Forecast
 import Pages.EnergyFlow.FlowModel as FM exposing (BatteryState(..), FlowModel)
 import Pages.EnergyFlow.Fmt as Fmt exposing (pct)
 import Pages.EnergyFlow.LocalTime as LocalTime
@@ -59,6 +60,7 @@ type alias Model =
     , netHist : Maybe (List Storage.Row)
     , srnePvHist : Maybe (List Storage.Row)
     , forecast : Maybe (List ( String, Float ))
+    , energyForecast : Maybe Forecast.Summary
     , sparks : Dict Int (List Storage.Row)
     , devicesUi : Devices.Model
     , sentFirstRun : Bool
@@ -93,6 +95,7 @@ type PollResult
     | GotNet (Result Http.Error (List Storage.Row))
     | GotSrnePv (Result Http.Error (List Storage.Row))
     | GotForecast (Result Http.Error (List ( String, Float )))
+    | GotEnergyForecast (Result Http.Error Forecast.Summary)
     | GotSpark Int (Result Http.Error (List Storage.Row))
 
 
@@ -149,6 +152,7 @@ init shared =
             , netHist = Nothing
             , srnePvHist = Nothing
             , forecast = Nothing
+            , energyForecast = Nothing
             , sparks = Dict.empty
             , devicesUi = Devices.init
             , sentFirstRun = False
@@ -342,6 +346,10 @@ pollSpecs shared model =
         , eco |> Maybe.map (\e -> hist "net" e.id "output_power" (48 * hour) (30 * minute) GotNet)
         , srn |> Maybe.map (\s -> hist "srnePv" s.id "pv_power" (48 * hour) (30 * minute) GotSrnePv)
         , Just { key = "forecast", every = 30 * minute, cmd = Api.getJson "/api/forecast/solar" Storage.forecastDecoder (Polled << GotForecast) }
+
+        -- Learned from the main bank's BMS: live view only (the model is today's).
+        , Storage.mainBankDeviceFor shared.devices
+            |> Maybe.andThen (\bd -> if model.replayAt == Nothing then Just { key = bd.id ++ ":energy-forecast", every = 10 * minute, cmd = Api.getJson "/api/energy-forecast" Forecast.decoder (Polled << GotEnergyForecast) } else Nothing)
         ]
         ++ (case fel of
                 Just f ->
@@ -456,6 +464,9 @@ update shared msg model =
 
                 GotForecast (Ok f) ->
                     { model | forecast = Just f }
+
+                GotEnergyForecast (Ok f) ->
+                    { model | energyForecast = Just f }
 
                 GotSpark n (Ok r) ->
                     { model | sparks = Dict.insert n r model.sparks }
@@ -950,9 +961,17 @@ bankRow t locale zone model b name bmsPct controllerPct canOpen now =
 
 runtimeCards : T -> String -> Time.Zone -> StorageRuntime -> Int -> Html Msg
 runtimeCards t locale zone s now =
+    let
+        -- From the batteries' BMS (needs no history): its rate replaces the inverter-output line.
+        bms =
+            List.filterMap identity [ Maybe.map2 (\r mb -> Forecast.bmsRateLine t r mb.cutoffPct) s.bmsRate s.banks.main, Maybe.map (Forecast.forecastCheck t) s.flow ]
+
+        loading cls =
+            div [ class cls, testid "efs-runtime-loading" ] [ text (t "energyflow.runtime.loading" []) ]
+    in
     case Sentence.runtimeWords t locale zone s now of
         Nothing ->
-            div [ class "efs-muted", testid "efs-runtime-loading" ] [ text (t "energyflow.runtime.loading" []) ]
+            if List.isEmpty bms then loading "efs-muted" else div [ class "efs-runtime" ] (loading "efs-muted efs-current" :: bms)
 
         Just w ->
             let
@@ -975,6 +994,7 @@ runtimeCards t locale zone s now =
                         ]
             in
             div [ class "efs-runtime" ]
+                (List.take (if s.bmsRate == Nothing then 3 else 2)
                 [ card "efs-runtime-house" "🏠" (t "energyflow.house" []) w.house
                 , card "efs-runtime-network" "📡" (t "energyflow.network" []) w.network
                 , p [ class "efs-muted efs-current", testid "efs-current-draw" ]
@@ -988,6 +1008,8 @@ runtimeCards t locale zone s now =
                         )
                     ]
                 ]
+                    ++ bms
+                )
 
 
 timeline : T -> String -> Time.Zone -> SimResult -> Maybe Int -> Float -> Int -> Svg Msg
@@ -2201,6 +2223,8 @@ viewReady shared model t locale zone now latest devices =
                 , netHist = model.netHist
                 , srnePvHist = model.srnePvHist
                 , forecast = model.forecast
+                , energyForecast = model.energyForecast
+                , live = model.replayAt == Nothing
                 }
 
         -- Use our battery estimate everywhere so the page agrees with itself.

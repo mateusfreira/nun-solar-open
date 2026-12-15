@@ -76,6 +76,8 @@ mainOf latest devs =
         , netHist = Nothing
         , srnePvHist = Nothing
         , forecast = Nothing
+        , energyForecast = Nothing
+        , live = True
         }
     ).banks.main
 
