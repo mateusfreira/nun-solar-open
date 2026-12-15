@@ -24,6 +24,7 @@ Hours of the day are in the given (browser) zone.
 -}
 
 import Array exposing (Array)
+import Pages.EnergyFlow.Forecast as Forecast exposing (FlowModel)
 import Pages.EnergyFlow.LocalTime as LocalTime
 import Time
 
@@ -41,6 +42,7 @@ type alias SimInput =
     , networkDemandW : List Float
     , srneSolarW : List Float
     , mainSolarW : Int -> Float
+    , flow : Maybe FlowModel -- learned from the main bank's BMS; without it the bank gains solar − load
     , hours : Int
     , zone : Time.Zone
     }
@@ -168,14 +170,14 @@ simulate input =
                 mainAlive =
                     acc.main > mainFloor + 1.0e-6
 
+                -- With the flow learned from the BMS: losses, idle draw, slowdown near full.
                 mainNet =
-                    (solar
-                        - (if mainAlive then
-                            demand
+                    (case input.flow of
+                        Just f ->
+                            Forecast.batteryW f (acc.main / cap * 100) mainAlive solar demand
 
-                           else
-                            0
-                          )
+                        Nothing ->
+                            solar - (if mainAlive then demand else 0)
                     )
                         * stepH
 
@@ -187,11 +189,11 @@ simulate input =
 
                 ( main2, houseOut ) =
                     if mainNet < 0 && main1 <= mainFloor then
-                        ( mainFloor
+                        ( min before mainFloor
                         , case acc.houseOutAt of
                             Nothing ->
                                 if before > mainFloor then
-                                    Just (t + round (((before - mainFloor) / (-mainNet / stepH)) * toFloat hourMs))
+                                    Just (t + round (min 1 ((before - mainFloor) / -mainNet) * stepH * toFloat hourMs))
 
                                 else
                                     Nothing
@@ -207,7 +209,7 @@ simulate input =
                     case acc.mainFullAt of
                         Nothing ->
                             if main2 >= cap - 1.0e-6 && before < cap - 1.0e-6 then
-                                Just (t + round (stepH * toFloat hourMs))
+                                Just (t + round (min 1 ((cap - before) / max 1.0e-9 mainNet) * stepH * toFloat hourMs))
 
                             else
                                 Nothing

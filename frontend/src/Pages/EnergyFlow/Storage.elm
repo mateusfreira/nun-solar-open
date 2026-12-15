@@ -43,6 +43,7 @@ import Api exposing (Device, Readings)
 import Dict exposing (Dict)
 import Json.Decode as D
 import Pages.EnergyFlow.BatteryBank as BatteryBank
+import Pages.EnergyFlow.Forecast as Forecast
 import Pages.EnergyFlow.Runtime as Runtime exposing (BankState, SimResult)
 import Time
 
@@ -135,6 +136,8 @@ type alias StorageRuntime =
     , forecastUntil : Maybe Int
     , bmsSoc : Maybe Float
     , controllerSoc : Maybe Float
+    , flow : Maybe Forecast.Summary -- learned from the main bank's BMS
+    , bmsRate : Maybe Forecast.RateEta -- what the BMS measures now, held flat (live only)
     }
 
 
@@ -440,6 +443,8 @@ type alias Inputs =
     , netHist : Maybe (List Row)
     , srnePvHist : Maybe (List Row)
     , forecast : Maybe (List ( String, Float ))
+    , energyForecast : Maybe Forecast.Summary
+    , live : Bool
     }
 
 
@@ -703,8 +708,14 @@ compute inp =
                             |> Result.toMaybe
                     )
 
+        mainBankDev =
+            mainBankDeviceFor inp.devices
+
+        flow =
+            inp.energyForecast |> Maybe.andThen (\f -> if f.bankDeviceId /= Nothing && f.bankDeviceId == Maybe.map .id mainBankDev then Just f else Nothing)
+
         banks =
-            { main = bank "main" mainCfg batteryDev (Maybe.map .id fel) Nothing mainMap (bankSoc inp.latest (mainBankDeviceFor inp.devices) inp.now)
+            { main = bank "main" mainCfg batteryDev (Maybe.map .id fel) Nothing mainMap (bankSoc inp.latest mainBankDev inp.now)
             , b24 = bank "b24" b24Cfg srn (Maybe.map .id srn) inp.v24Hist Nothing (bankSoc inp.latest (bankDeviceFor inp.devices) inp.now)
             , eco = bank "eco" ecoCfg eco (Maybe.map .id eco) Nothing Nothing Nothing
             }
@@ -761,6 +772,7 @@ compute inp =
                                 , networkDemandW = Runtime.hourlyProfile inp.zone (rowsOf (Just net))
                                 , srneSolarW = Runtime.hourlyProfile inp.zone (rowsOf inp.srnePvHist)
                                 , mainSolarW = solar.fn
+                                , flow = Maybe.map .model flow
                                 , hours = 72
                                 , zone = inp.zone
                                 }
@@ -801,4 +813,16 @@ compute inp =
     , forecastUntil = solar.forecastUntil
     , bmsSoc = val (Maybe.map .id fel) "battery_soc"
     , controllerSoc = val (Maybe.map .id srn) "battery_soc"
+    , flow = flow
+    , bmsRate =
+        case ( mainBankDev |> Maybe.andThen (\bd -> Api.metric bd.id "battery_power" inp.latest), banks.main, flow ) of
+            ( Just w, Just mb, Just f ) ->
+                if inp.live && inp.now - w.timestamp < 600000 && mb.liveSocSource == Bms then
+                    Maybe.map (\soc -> Forecast.rateEta f.model mb.capacityWh soc mb.cutoffPct w.value) mb.liveSocPct
+
+                else
+                    Nothing
+
+            _ ->
+                Nothing
     }

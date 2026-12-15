@@ -265,3 +265,7 @@
 .bd-chip.is-ok { color: #22c55e; border-color: rgba(34, 197, 94, 0.45); }
 .bd-chip.is-bad { color: #fff; background: #ef4444; border-color: #ef4444; }
 .bd-protection { margin: 0; font-size: 13px; font-weight: 600; color: #ef4444; }
+.efs-check { grid-column: 1 / -1; border-top: 1px solid var(--line, rgba(0,0,0,.08)); padding-top: 8px; margin-top: 2px; }
+.efs-check p { margin: 0 0 4px; font-size: 12px; }
+.efs-check-list { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
+.efs-check-list li { margin: 1px 0; }

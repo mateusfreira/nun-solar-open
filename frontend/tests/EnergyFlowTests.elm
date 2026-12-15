@@ -62,6 +62,7 @@ base =
     , networkDemandW = flat 0
     , srneSolarW = flat 0
     , mainSolarW = \_ -> 0
+    , flow = Nothing
     , hours = 72
     , zone = zone
     }
