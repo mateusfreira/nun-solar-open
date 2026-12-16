@@ -4046,7 +4046,7 @@ batteriesLevel shared model result =
         , text " "
         , button [ class "og-link", onClick (Batteries sizes.night), testid "og-battery-night" ] [ text (trv shared "offgrid.use" "Use {n}" [ ( "n", String.fromInt sizes.night ) ]) ]
         , text " · "
-        , text (trv shared "offgrid.batteries.days3" "Three days without sun (for 100% off-grid): {n}." [ ( "n", String.fromInt sizes.days3 ) ])
+        , text (trv shared "offgrid.batteries.days3" "Three days without sun (if you have no grid and no generator): {n}." [ ( "n", String.fromInt sizes.days3 ) ])
         , text " "
         , button [ class "og-link", onClick (Batteries sizes.days3), testid "og-battery-days3" ] [ text (trv shared "offgrid.use" "Use {n}" [ ( "n", String.fromInt sizes.days3 ) ]) ]
         ]
@@ -4631,7 +4631,12 @@ journeyLevel shared model result =
         _ ->
             p [ class "og-hint" ] [ text (tr shared "offgrid.journey.noBudget" "Type a budget to see where it gets you.") ]
     , startSmall shared model budget steps monthsN payback
-    , p [ class "og-hint" ] [ text (trv shared "offgrid.journey.days3" "For 100% off-grid we recommend at least 3 days of battery ({n} batteries). With the grid as a backup you don't need 100%: every step saves money." [ ( "n", String.fromInt sizes.days3 ) ]) ]
+    , div [ class "og-full", testid "og-full-meaning" ]
+        [ strong [ class "og-full-title" ] [ text ("💡 " ++ tr shared "offgrid.journey.fullTitle" "What does 100% off-grid mean?") ]
+        , p [] [ text (tr shared "offgrid.journey.fullHow" "The sun and the batteries cover all the electricity on your bills (99.5% or more), worked out day by day with the losses already taken off. The batteries must also handle the house's peak.") ]
+        , p [ class "og-full-backup", testid "og-full-backup" ] [ strong [] [ text ("🔌 " ++ tr shared "offgrid.journey.fullBackup" "With the grid as a backup you don't need to reach 100%: every step saves money.") ] ]
+        , p [ testid "og-full-days3" ] [ text ("🌾 " ++ trv shared "offgrid.journey.days3" "No grid and no generator, on a farm for example? Then have at least 3 days of battery ({n} batteries for your use). This is separate advice: it does not change the percentages." [ ( "n", String.fromInt sizes.days3 ) ]) ]
+        ]
     , shoppingList shared model result
     ]
 
@@ -5067,7 +5072,7 @@ warnings shared =
                 [ tr shared "offgrid.warn.vary" "Your use changes month to month, and so does the weather: no year is like another."
                 , tr shared "offgrid.warn.loss" "There are always losses: dirt, heat, cables, the inverter."
                 , tr shared "offgrid.warn.more" "Plan for more than you need."
-                , tr shared "offgrid.warn.days3" "For 100% off-grid, keep at least 3 days of battery."
+                , tr shared "offgrid.warn.days3" "With no grid and no generator (a farm, for example), keep at least 3 days of battery."
                 , tr shared "offgrid.warn.grid" "With the grid as a backup you don't need to be 100% off-grid."
                 , tr shared "offgrid.warn.estimate" "These are estimates, not a quote: ask an installer before buying."
                 ]

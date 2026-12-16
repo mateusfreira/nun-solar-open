@@ -271,6 +271,11 @@ cd backend && cargo test --workspace     # Rust (o teste de integração com o N
 cd frontend && npx elm-test              # Elm
 ```
 
+## Agradecimentos
+
+Pessoas que melhoraram o NunSolar com suas sugestões:
+- **carlossimoescampos1**: perguntou o que significam "100% fora da rede" e os 3 dias de bateria no planejador off-grid, que agora explica os dois.
+
 ## Licença
 
 MIT

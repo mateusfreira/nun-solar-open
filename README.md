@@ -271,6 +271,11 @@ cd backend && cargo test --workspace     # Rust (the NunDB integration test need
 cd frontend && npx elm-test              # Elm
 ```
 
+## Thanks
+
+People whose suggestions made NunSolar better:
+- **carlossimoescampos1**: asked what "100% off-grid" and the 3 days of battery mean in the off-grid planner, which now explains both.
+
 ## License
 
 MIT
