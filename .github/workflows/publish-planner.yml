@@ -1,0 +1,63 @@
+name: Publish the off-grid planner
+# Every frontend change that reaches main goes live at
+# https://blog.freira.dev/nunsolar-site/offgrid/: this builds the page, pushes it to
+# mateusfreira/nunsolar-site, and that push starts the site's own GitHub Pages deploy.
+# Needs the secret NUNSOLAR_SITE_DEPLOY_KEY: a deploy key that can write to nunsolar-site only.
+on:
+  push:
+    branches: [main]
+    paths: ['frontend/**', '.github/workflows/publish-planner.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-planner
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # a fork has no site to publish to
+    if: github.repository == 'mateusfreira/nun-solar-open' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: app }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Build and test
+        working-directory: app/frontend
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          npm run build
+          npx elm-test
+      - uses: actions/checkout@v4
+        with:
+          repository: mateusfreira/nunsolar-site
+          ref: master
+          ssh-key: ${{ secrets.NUNSOLAR_SITE_DEPLOY_KEY }}
+          path: site
+      - name: Push the page to the site
+        working-directory: site
+        env:
+          OFFGRID_DIST: ${{ github.workspace }}/app/frontend/dist-offgrid
+        run: |
+          scripts/sync-offgrid.sh
+          git add public/offgrid
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Off-grid planner: nun-solar-open ${GITHUB_SHA::7}"
+          git push origin master
+      - name: Wait until it is live
+        run: |
+          build=$(grep -oE 'offgrid-elm\.js\?v=[^"]+' app/frontend/dist-offgrid/index.html)
+          for _ in $(seq 1 40); do
+            if curl -fsS "https://blog.freira.dev/nunsolar-site/offgrid/?t=$(date +%s)" | grep -qF "$build"; then
+              echo "Live: $build"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Pushed, but the page is still the old one after 10 minutes: check the nunsolar-site Actions." >&2
+          exit 1
