@@ -4507,12 +4507,6 @@ journeyLevel shared model result =
                 |> Maybe.map Tuple.second
     in
     [ h3 [] [ text ("🗺️ " ++ tr shared "offgrid.journey.title" "Your journey to off-grid") ]
-    , div [ class "og-here og-full", testid "og-full-meaning" ]
-        [ strong [] [ text ("💡 " ++ tr shared "offgrid.journey.fullTitle" "What does 100% off-grid mean?") ]
-        , p [] [ text (tr shared "offgrid.journey.fullHow" "The sun and the batteries cover all the electricity on your bills (99.5% or more), worked out day by day with the losses already taken off. The batteries must also handle the house's peak.") ]
-        , p [ class "og-full-backup", testid "og-full-backup" ] [ strong [] [ text ("🔌 " ++ tr shared "offgrid.journey.fullBackup" "With the grid as a backup you don't need to reach 100%: every step saves money.") ] ]
-        , p [ testid "og-full-days3" ] [ text ("🌾 " ++ trv shared "offgrid.journey.days3" "No grid and no generator, on a farm for example? Then have at least 3 days of battery ({n} batteries for your use). This is separate advice: it does not change the percentages." [ ( "n", String.fromInt sizes.days3 ) ]) ]
-        ]
     , priceDisclaimer shared model
     , div [ class "og-grid3" ]
         [ field "budget" (trv shared "offgrid.journey.budget" "Your budget ({cur})" [ ( "cur", model.currency ) ]) [] (numBox shared model { key = "budget", ph = fmtNum shared 0 30000, tid = "og-budget" })
@@ -4637,6 +4631,12 @@ journeyLevel shared model result =
         _ ->
             p [ class "og-hint" ] [ text (tr shared "offgrid.journey.noBudget" "Type a budget to see where it gets you.") ]
     , startSmall shared model budget steps monthsN payback
+    , div [ class "og-full", testid "og-full-meaning" ]
+        [ strong [ class "og-full-title" ] [ text ("💡 " ++ tr shared "offgrid.journey.fullTitle" "What does 100% off-grid mean?") ]
+        , p [] [ text (tr shared "offgrid.journey.fullHow" "The sun and the batteries cover all the electricity on your bills (99.5% or more), worked out day by day with the losses already taken off. The batteries must also handle the house's peak.") ]
+        , p [ class "og-full-backup", testid "og-full-backup" ] [ strong [] [ text ("🔌 " ++ tr shared "offgrid.journey.fullBackup" "With the grid as a backup you don't need to reach 100%: every step saves money.") ] ]
+        , p [ testid "og-full-days3" ] [ text ("🌾 " ++ trv shared "offgrid.journey.days3" "No grid and no generator, on a farm for example? Then have at least 3 days of battery ({n} batteries for your use). This is separate advice: it does not change the percentages." [ ( "n", String.fromInt sizes.days3 ) ]) ]
+        ]
     , shoppingList shared model result
     ]
 
