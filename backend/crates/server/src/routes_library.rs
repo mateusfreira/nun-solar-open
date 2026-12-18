@@ -26,13 +26,14 @@ use sha2::{Digest, Sha256};
 
 use crate::app::App;
 use llm::{LlmSettings, LocalSlots};
-use repo::{Document, Item, ItemInput};
+pub(crate) use repo::Item;
+use repo::{Document, ItemInput};
 use text::{CodeInput, Excerpt};
 
 type Ext = Extension<Arc<App>>;
 
 pub const CATEGORIES: [&str; 8] = ["inverter", "charge_controller", "battery", "power_station", "panel", "breaker", "ac", "other"];
-pub const DOC_KINDS: [&str; 5] = ["manual", "datasheet", "wiring", "warranty", "other"];
+pub const DOC_KINDS: [&str; 6] = ["manual", "datasheet", "wiring", "warranty", "receipt", "other"];
 const MAX_UPLOAD_BYTES: usize = 100 * 1024 * 1024;
 
 fn ext_mime(ext: &str) -> Option<&'static str> {
@@ -128,6 +129,11 @@ fn with_device(app: &App, item: &Item) -> Value {
     let device = item.device_id.as_deref().and_then(|id| app.store.device(id).ok().flatten());
     v["device"] = device.map_or(Value::Null, |d| json!({"id": d.id, "name": d.name, "type": d.kind}));
     v
+}
+
+/// A Library item, for the modules that extend the items (maintenance).
+pub(crate) fn find_item(app: &App, id: &str) -> Result<Option<Item>, Response> {
+    db(app, |c| repo::get_item(c, id))
 }
 
 async fn list_items(Extension(app): Ext) -> Res {
@@ -346,7 +352,8 @@ fn still_exists(app: &App, id: &str) -> bool {
     app.store.with_conn(|c| repo::get_document(c, id)).ok().flatten().is_some()
 }
 
-async fn extract_pdf_text(path: &std::path::Path) -> anyhow::Result<Vec<String>> {
+/// The text layer of a PDF, one string per page (poppler's `pdftotext`).
+pub(crate) async fn extract_pdf_text(path: &std::path::Path) -> anyhow::Result<Vec<String>> {
     let out = tokio::time::timeout(
         Duration::from_secs(120),
         tokio::process::Command::new("pdftotext").args(["-layout", "-enc", "UTF-8"]).arg(path).arg("-").output(),
@@ -489,15 +496,8 @@ fn extract_schema() -> Value {
     })
 }
 
-async fn read_code_page(
-    settings: &LlmSettings,
-    pdf: &std::path::Path,
-    page: i64,
-    page_text: &str,
-    doc_title: &str,
-    item_name: &str,
-    tmp_dir: &std::path::Path,
-) -> anyhow::Result<Vec<CodeInput>> {
+/// One page of a PDF as a PNG picture (poppler's `pdftoppm`).
+pub(crate) async fn render_pdf_page(pdf: &std::path::Path, page: i64, tmp_dir: &std::path::Path) -> anyhow::Result<Vec<u8>> {
     let base = tmp_dir.join(format!("page-{}-{page}", uuid::Uuid::new_v4()));
     let out = tokio::process::Command::new("pdftoppm")
         .args(["-png", "-f", &page.to_string(), "-l", &page.to_string(), "-singlefile", "-scale-to", "1568"])
@@ -511,6 +511,19 @@ async fn read_code_page(
     let png = std::path::PathBuf::from(format!("{}.png", base.display()));
     let bytes = tokio::fs::read(&png).await?;
     let _ = tokio::fs::remove_file(&png).await;
+    Ok(bytes)
+}
+
+async fn read_code_page(
+    settings: &LlmSettings,
+    pdf: &std::path::Path,
+    page: i64,
+    page_text: &str,
+    doc_title: &str,
+    item_name: &str,
+    tmp_dir: &std::path::Path,
+) -> anyhow::Result<Vec<CodeInput>> {
+    let bytes = render_pdf_page(pdf, page, tmp_dir).await?;
     let prompt = format!(
         "Page {page} of \"{doc_title}\" ({item_name}).\n\nText layer of this page (may be scrambled; codes may be missing):\n{}",
         page_text.chars().take(6000).collect::<String>()
@@ -641,7 +654,8 @@ async fn translate(app: &App, settings: &LlmSettings, provider: &str, question: 
     }
 }
 
-struct SlotGuard(Arc<LocalSlots>);
+/// Holds one local-model slot until dropped.
+pub(crate) struct SlotGuard(pub(crate) Arc<LocalSlots>);
 impl Drop for SlotGuard {
     fn drop(&mut self) {
         self.0.release();

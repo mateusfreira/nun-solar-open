@@ -12,6 +12,7 @@ mod routes_dashboard;
 mod routes_devices_extra;
 mod routes_settings_extra;
 mod routes_library;
+mod routes_maintenance;
 mod routes_cameras;
 mod routes_cast;
 mod routes_assistant;

@@ -1,0 +1,45 @@
+/* "Maintenance and warranty" section of a Library item (Pages/Library/Maintenance.elm).
+   Uses the Library's theme tokens, pills and inputs. */
+.maint-section {
+  display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 18px 0;
+  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px;
+}
+.lib-root .maint-section h3 { margin: 0; }
+
+.maint-warranty { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.maint-warranty strong { font-size: 16px; }
+.maint-warranty .lib-muted { margin: 0; }
+
+.maint-receipt {
+  display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+  border: 1px dashed var(--border); border-radius: 10px; padding: 12px 14px;
+}
+.maint-receipt > .lib-muted { flex: 1 1 260px; margin: 0; min-width: 0; }
+/* The button is a label wrapping the hidden file input. */
+.maint-receipt label.dm-btn { cursor: pointer; text-align: center; }
+.maint-receipt label.dm-btn.is-disabled { opacity: .5; cursor: not-allowed; }
+.maint-receipt-status, .maint-receipt .lib-error { flex-basis: 100%; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.maint-receipt-status { color: var(--accent-battery); }
+.maint-receipt-status.is-busy { color: var(--accent-grid); }
+
+.maint-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; align-items: end; }
+.maint-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-secondary); min-width: 0; }
+/* One height for every input: a date input is otherwise a few pixels taller and its label sits higher. */
+.maint-form .dm-input { width: 100%; min-width: 0; box-sizing: border-box; height: 38px; }
+.maint-form-actions { display: flex; align-items: center; gap: 12px; min-height: 38px; }
+.maint-form-wide { grid-column: 1 / -1; }
+.maint-saved { color: var(--accent-battery); font-size: 13px; }
+
+@media (max-width: 900px) {
+  .maint-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Phone: one column; 16px inputs so Safari does not zoom in on focus. */
+@media (max-width: 640px) {
+  .maint-section { padding: 12px; }
+  .maint-form { grid-template-columns: minmax(0, 1fr); }
+  .maint-form .dm-input { font-size: 16px; height: 44px; }
+  .maint-receipt { flex-direction: column; align-items: stretch; }
+  .maint-receipt > .lib-muted { flex: none; }
+  .maint-form-actions { flex-wrap: wrap; }
+}

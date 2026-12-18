@@ -207,6 +207,8 @@ pub fn delete_item(c: &Connection, id: &str) -> Result<()> {
     c.execute("DELETE FROM library_chunks WHERE item_id = ?", [id])?;
     c.execute("DELETE FROM library_codes WHERE item_id = ?", [id])?;
     c.execute("DELETE FROM library_documents WHERE item_id = ?", [id])?;
+    // Purchase, warranty, tasks and logs of the item (tables owned by routes_maintenance).
+    crate::routes_maintenance::delete_item_rows(c, id)?;
     c.execute("DELETE FROM library_items WHERE id = ?", [id])?;
     Ok(())
 }
