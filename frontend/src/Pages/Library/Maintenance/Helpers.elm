@@ -1,11 +1,16 @@
 module Pages.Library.Maintenance.Helpers exposing
-    ( Field(..)
+    ( CatalogModel
+    , Field(..)
     , Form
     , Found
     , ItemView
     , Ownership
     , Warranty
+    , applyCatalog
     , applyReceipt
+    , catalogModels
+    , catalogMonths
+    , catalogWarrantyText
     , emptyForm
     , encodeForm
     , formOf
@@ -14,16 +19,18 @@ module Pages.Library.Maintenance.Helpers exposing
     , monthYear
     , pillClass
     , pillText
+    , reais
     , setField
     )
 
 {-| Pure helpers of the "Maintenance and warranty" section of a Library item
-(unit-tested): the shapes of /api/maintenance, the purchase form and the
-warranty texts.
+(unit-tested): the shapes of /api/maintenance, the purchase form, the
+warranty texts and the models of the planner's catalog.
 -}
 
 import Json.Decode as D
 import Json.Encode as E
+import Pages.OffGrid.Catalog as Catalog
 
 
 {-| Purchase and warranty saved for an item.
@@ -167,7 +174,8 @@ formOf ownership =
 
 
 {-| Typing in a field. The warranty is given in months or as an end date:
-typing one clears the other, and the warranty becomes a typed one.
+typing one clears the other, and the warranty becomes a typed one (no longer
+the catalog's or the receipt's).
 -}
 setField : Field -> String -> Form -> Form
 setField field v f =
@@ -182,10 +190,10 @@ setField field v f =
             { f | price = v }
 
         WarrantyMonths ->
-            { f | warrantyMonths = v, warrantyUntil = "", warrantySource = "typed" }
+            { f | warrantyMonths = v, warrantyUntil = "", warrantySource = "typed", catalogId = Nothing }
 
         WarrantyUntil ->
-            { f | warrantyUntil = v, warrantyMonths = "", warrantySource = "typed" }
+            { f | warrantyUntil = v, warrantyMonths = "", warrantySource = "typed", catalogId = Nothing }
 
 
 {-| A receipt was read: every field it found goes into the form, what it did
@@ -200,7 +208,122 @@ applyReceipt found f =
         , warrantyMonths = found.warrantyMonths |> Maybe.map String.fromInt |> Maybe.withDefault f.warrantyMonths
         , warrantyUntil = Maybe.withDefault f.warrantyUntil found.warrantyUntil
         , warrantySource = "receipt"
+        , catalogId = Nothing
     }
+
+
+{-| A model of the off-grid planner's catalog (Pages.OffGrid.Catalog), with
+what the purchase form can take from it. The price is the listing's (PIX for
+the panels), looked up on `Catalog.pricesDate`.
+-}
+type alias CatalogModel =
+    { id : String, name : String, store : String, price : Float, warrantyYears : Float }
+
+
+slim : { a | id : String, name : String, store : String, price : Float, warrantyYears : Float } -> CatalogModel
+slim m =
+    { id = m.id, name = m.name, store = m.store, price = m.price, warrantyYears = m.warrantyYears }
+
+
+{-| The catalog models to choose from for a Library category, in the
+catalog's order. Only panels, inverters, batteries and power stations have
+any (station packs and offers are not offered).
+-}
+catalogModels : String -> List CatalogModel
+catalogModels category =
+    case category of
+        "panel" ->
+            List.map slim Catalog.panels
+
+        "inverter" ->
+            List.map slim Catalog.inverters
+
+        "battery" ->
+            List.map slim Catalog.batteries
+
+        "power_station" ->
+            List.map slim Catalog.powerStations
+
+        _ ->
+            []
+
+
+{-| The catalog gives the warranty in years (90 days = 0.25); the form takes months.
+-}
+catalogMonths : Float -> Int
+catalogMonths warrantyYears =
+    round (warrantyYears * 12)
+
+
+{-| "12 years warranty", "1 year warranty", "6 months warranty", "1 month
+warranty", or that the listing states none (0). Takes the translator.
+-}
+catalogWarrantyText : (String -> List ( String, String ) -> String) -> Float -> String
+catalogWarrantyText tv warrantyYears =
+    let
+        months =
+            catalogMonths warrantyYears
+    in
+    if months <= 0 then
+        tv "maintenance.catalog.warranty.unknown" []
+
+    else if months == 12 then
+        tv "maintenance.catalog.warranty.year1" []
+
+    else if modBy 12 months == 0 then
+        tv "maintenance.catalog.warranty.years" [ ( "n", String.fromInt (months // 12) ) ]
+
+    else if months == 1 then
+        tv "maintenance.catalog.warranty.month1" []
+
+    else
+        tv "maintenance.catalog.warranty.months" [ ( "n", String.fromInt months ) ]
+
+
+{-| A catalog model was chosen: its store and price go into the form, and
+its warranty in months when the listing states one (the end date is then
+worked out by the server); a model without a stated warranty leaves both
+warranty fields as they were. The purchase date is never touched.
+-}
+applyCatalog : CatalogModel -> Form -> Form
+applyCatalog m f =
+    let
+        months =
+            catalogMonths m.warrantyYears
+
+        filled =
+            { f | store = m.store, price = String.fromFloat m.price, warrantySource = "catalog", catalogId = Just m.id }
+    in
+    if months > 0 then
+        { filled | warrantyMonths = String.fromInt months, warrantyUntil = "" }
+
+    else
+        filled
+
+
+{-| Brazilian reais, the same in both languages: `R$ 4.890,00`, `R$ 687,27`.
+-}
+reais : Float -> String
+reais amount =
+    let
+        cents =
+            round (abs amount * 100)
+
+        thousands n =
+            if n < 1000 then
+                String.fromInt n
+
+            else
+                thousands (n // 1000) ++ "." ++ String.padLeft 3 '0' (String.fromInt (modBy 1000 n))
+
+        sign =
+            if amount < 0 && cents > 0 then
+                "-"
+
+            else
+                ""
+    in
+    "R$ " ++ sign ++ thousands (cents // 100) ++ "," ++ String.padLeft 2 '0' (String.fromInt (modBy 100 cents))
 
 
 {-| The PUT body. An empty field is null. A number that cannot be read goes

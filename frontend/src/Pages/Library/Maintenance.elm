@@ -4,17 +4,18 @@ module Pages.Library.Maintenance exposing (Model, Msg, fromJs, init, isMessage, 
 was bought, and until when the warranty lasts. The fields can be typed, or
 read from a receipt / warranty photo: the file goes to the server through
 js/islands/maintenance.js, a model reads it (the local one first) and fills
-the form for the person to check. Nothing is saved before Save.
+the form for the person to check. Store, price and warranty can also come
+from a model of the off-grid planner's catalog. Nothing is saved before Save.
 -}
 
 import Api
 import Html exposing (Html, button, div, form, h3, input, label, p, section, span, strong, text)
 import Html.Attributes as A exposing (attribute, class, disabled, type_, value)
-import Html.Events exposing (on, onInput, onSubmit)
+import Html.Events exposing (on, onClick, onInput, onSubmit)
 import Http
 import Json.Decode as D
 import Json.Encode as E
-import Pages.Library.Maintenance.Helpers as H exposing (Field(..), Form, ItemView, Warranty)
+import Pages.Library.Maintenance.Helpers as H exposing (CatalogModel, Field(..), Form, ItemView, Warranty)
 import Ports
 import Shared exposing (Shared, testid)
 
@@ -35,6 +36,8 @@ type alias Model =
     , saved : Bool
     , error : Maybe String
     , receipt : Receipt
+    , catalogOpen : Bool
+    , catalogApplied : Maybe String -- the name of the catalog model just chosen
     }
 
 
@@ -48,6 +51,8 @@ init =
     , saved = False
     , error = Nothing
     , receipt = NoReceipt
+    , catalogOpen = False
+    , catalogApplied = Nothing
     }
 
 
@@ -62,6 +67,8 @@ type Msg
     | Submit
     | Saved String (Result Http.Error ItemView)
     | Chose D.Value D.Value
+    | ToggleCatalog
+    | PickCatalog String
     | FromJs D.Value
 
 
@@ -93,8 +100,8 @@ show v model =
 
 {-| The `Bool` says the item's documents changed (the receipt was kept as one).
 -}
-update : { itemId : String, storageOk : Bool } -> Msg -> Model -> ( Model, Cmd Msg, Bool )
-update { itemId, storageOk } msg model =
+update : { itemId : String, category : String, storageOk : Bool } -> Msg -> Model -> ( Model, Cmd Msg, Bool )
+update { itemId, category, storageOk } msg model =
     case msg of
         Got forItem result ->
             if forItem /= itemId then
@@ -109,7 +116,7 @@ update { itemId, storageOk } msg model =
                         ( { model | error = Just (Api.errorMessage e) }, Cmd.none, False )
 
         Edit field v ->
-            ( { model | form = H.setField field v model.form, saved = False, error = Nothing }, Cmd.none, False )
+            ( { model | form = H.setField field v model.form, saved = False, error = Nothing, catalogApplied = Nothing }, Cmd.none, False )
 
         Submit ->
             if model.saving then
@@ -147,6 +154,17 @@ update { itemId, storageOk } msg model =
             , False
             )
 
+        ToggleCatalog ->
+            ( { model | catalogOpen = not model.catalogOpen }, Cmd.none, False )
+
+        PickCatalog id ->
+            case List.filter (\m -> m.id == id) (H.catalogModels category) |> List.head of
+                Just m ->
+                    ( { model | form = H.applyCatalog m model.form, catalogOpen = False, catalogApplied = Just m.name, saved = False, error = Nothing }, Cmd.none, False )
+
+                Nothing ->
+                    ( model, Cmd.none, False )
+
         FromJs v ->
             let
                 str key =
@@ -163,7 +181,7 @@ update { itemId, storageOk } msg model =
                     "maintenance.receiptRead" ->
                         case D.decodeValue (D.field "fields" H.foundDecoder) v of
                             Ok found ->
-                                ( { model | form = H.applyReceipt found f, receipt = ReadBy (str "provider"), saved = False, error = Nothing }, Cmd.none, False )
+                                ( { model | form = H.applyReceipt found f, receipt = ReadBy (str "provider"), saved = False, error = Nothing, catalogApplied = Nothing }, Cmd.none, False )
 
                             Err _ ->
                                 ( { model | receipt = Failed }, Cmd.none, False )
@@ -178,8 +196,8 @@ update { itemId, storageOk } msg model =
                         ( model, Cmd.none, False )
 
 
-view : Shared -> String -> Model -> Html Msg
-view shared itemId model =
+view : Shared -> { a | id : String, category : String } -> Model -> Html Msg
+view shared item model =
     let
         t =
             Shared.t shared
@@ -187,7 +205,7 @@ view shared itemId model =
     section [ class "maint-section", testid "maint-section" ]
         (h3 [] [ text (t "maintenance.section.title") ]
             :: (if model.loaded then
-                    [ viewWarranty shared itemId model, viewReceipt shared model, viewForm shared model ]
+                    [ viewWarranty shared item.id model, viewReceipt shared (H.catalogModels item.category) model, viewForm shared model ]
 
                 else
                     case model.error of
@@ -231,14 +249,27 @@ viewWarranty shared itemId model =
         )
 
 
-viewReceipt : Shared -> Model -> Html Msg
-viewReceipt shared model =
+{-| The two ways to fill the form without typing: read a receipt, or choose
+the model in the planner's catalog (for the categories it has).
+-}
+viewReceipt : Shared -> List CatalogModel -> Model -> Html Msg
+viewReceipt shared catalog model =
     let
         t =
             Shared.t shared
 
+        tv =
+            Shared.tv shared
+
         reading =
             model.receipt == Reading
+
+        option m =
+            button [ type_ "button", class "maint-catalog-option", onClick (PickCatalog m.id), testid ("maint-catalog-option-" ++ m.id) ]
+                [ strong [] [ text m.name ]
+                , span [] [ text (m.store ++ " · " ++ H.reais m.price) ]
+                , span [ class "lib-muted" ] [ text (H.catalogWarrantyText tv m.warrantyYears) ]
+                ]
     in
     div [ class "maint-receipt" ]
         ([ p [ class "lib-muted" ] [ text (t "maintenance.receipt.hint") ]
@@ -263,6 +294,26 @@ viewReceipt shared model =
                 []
             ]
          ]
+            ++ (if List.isEmpty catalog then
+                    []
+
+                else
+                    [ button
+                        [ type_ "button"
+                        , class "dm-btn"
+                        , onClick ToggleCatalog
+                        , attribute "aria-expanded"
+                            (if model.catalogOpen then
+                                "true"
+
+                             else
+                                "false"
+                            )
+                        , testid "maint-catalog-pick"
+                        ]
+                        [ text (t "maintenance.catalog.pick") ]
+                    ]
+               )
             ++ (case model.receipt of
                     NoReceipt ->
                         []
@@ -275,6 +326,19 @@ viewReceipt shared model =
 
                     Failed ->
                         [ p [ class "lib-error", attribute "role" "alert", testid "maint-receipt-error" ] [ text (t "maintenance.receipt.failed") ] ]
+               )
+            ++ (if model.catalogOpen && not (List.isEmpty catalog) then
+                    [ div [ class "maint-catalog-list", testid "maint-catalog-list" ] (List.map option catalog) ]
+
+                else
+                    []
+               )
+            ++ (case model.catalogApplied of
+                    Just name ->
+                        [ p [ class "maint-receipt-status", testid "maint-catalog-applied" ] [ text (tv "maintenance.catalog.applied" [ ( "name", name ) ]) ] ]
+
+                    Nothing ->
+                        []
                )
         )
 

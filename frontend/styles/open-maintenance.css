@@ -22,6 +22,22 @@
 .maint-receipt-status { color: var(--accent-battery); }
 .maint-receipt-status.is-busy { color: var(--accent-grid); }
 
+/* "Choose from the catalog": one button per model of the item's category. */
+.maint-receipt button.dm-btn { text-align: center; }
+.maint-catalog-list {
+  flex-basis: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px;
+  max-height: 330px; overflow-y: auto; padding: 2px;
+}
+.maint-catalog-option {
+  display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--text-secondary);
+  background: var(--bg-primary); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
+}
+.maint-catalog-option:hover, .maint-catalog-option:focus-visible { border-color: var(--accent-grid); }
+.maint-catalog-option strong { color: var(--text-primary); font-size: 14px; }
+.maint-catalog-option strong, .maint-catalog-option span { overflow-wrap: anywhere; }
+.maint-catalog-option .lib-muted { margin: 0; font-size: 12px; }
+
 .maint-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; align-items: end; }
 .maint-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-secondary); min-width: 0; }
 /* One height for every input: a date input is otherwise a few pixels taller and its label sits higher. */
@@ -40,6 +56,8 @@
   .maint-form { grid-template-columns: minmax(0, 1fr); }
   .maint-form .dm-input { font-size: 16px; height: 44px; }
   .maint-receipt { flex-direction: column; align-items: stretch; }
+  .maint-catalog-list { grid-template-columns: minmax(0, 1fr); flex-basis: auto; }
+  .maint-catalog-option { font-size: 14px; padding: 11px 12px; }
   .maint-receipt > .lib-muted { flex: none; }
   .maint-form-actions { flex-wrap: wrap; }
 }

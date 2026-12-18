@@ -812,8 +812,11 @@ updateMaintenance msg model =
                 storageOk =
                     model.status |> Maybe.map .ok |> Maybe.withDefault False
 
+                category =
+                    model.detail.item |> Maybe.map .category |> Maybe.withDefault ""
+
                 ( maintenance, cmd, docsChanged ) =
-                    Maintenance.update { itemId = itemId, storageOk = storageOk } msg model.maintenance
+                    Maintenance.update { itemId = itemId, category = category, storageOk = storageOk } msg model.maintenance
             in
             ( { model | maintenance = maintenance }
             , Cmd.batch
@@ -1606,7 +1609,7 @@ viewDetail shared model =
                                             []
                                    )
                             )
-                       , Html.map MaintenanceMsg (Maintenance.view shared item.id model.maintenance)
+                       , Html.map MaintenanceMsg (Maintenance.view shared item model.maintenance)
                        , viewCodes shared item
                        ]
                 )
