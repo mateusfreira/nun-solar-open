@@ -1,4 +1,4 @@
-module Pages.Library.Maintenance exposing (Model, Msg, fromJs, init, isMessage, load, update, view)
+module Pages.Library.Maintenance exposing (Model, Msg, confirmed, fromJs, init, isConfirm, isMessage, load, update, view)
 
 {-| "Maintenance and warranty" section of a Library item: when and where it
 was bought, and until when the warranty lasts. The fields can be typed, or
@@ -6,6 +6,7 @@ read from a receipt / warranty photo: the file goes to the server through
 js/islands/maintenance.js, a model reads it (the local one first) and fills
 the form for the person to check. Store, price and warranty can also come
 from a model of the off-grid planner's catalog. Nothing is saved before Save.
+Below the form come the item's recurring tasks and its history (`Tasks`).
 -}
 
 import Api
@@ -16,6 +17,7 @@ import Http
 import Json.Decode as D
 import Json.Encode as E
 import Pages.Library.Maintenance.Helpers as H exposing (CatalogModel, Field(..), Form, ItemView, Warranty)
+import Pages.Library.Maintenance.Tasks as Tasks
 import Ports
 import Shared exposing (Shared, testid)
 
@@ -38,6 +40,7 @@ type alias Model =
     , receipt : Receipt
     , catalogOpen : Bool
     , catalogApplied : Maybe String -- the name of the catalog model just chosen
+    , tasks : Tasks.Model
     }
 
 
@@ -53,6 +56,7 @@ init =
     , receipt = NoReceipt
     , catalogOpen = False
     , catalogApplied = Nothing
+    , tasks = Tasks.init
     }
 
 
@@ -70,6 +74,8 @@ type Msg
     | ToggleCatalog
     | PickCatalog String
     | FromJs D.Value
+    | TasksMsg Tasks.Msg
+    | Reloaded String (Result Http.Error ItemView)
 
 
 {-| A message of js/islands/maintenance.js (the Library page owns the port subscription).
@@ -84,7 +90,21 @@ fromJs =
     FromJs
 
 
-{-| What the server holds: the warranty line and the form.
+{-| A key of one of the section's confirmation dialogs (the Library page owns the answer port).
+-}
+isConfirm : String -> Bool
+isConfirm =
+    Tasks.isConfirm
+
+
+{-| The person said yes to the dialog with this key.
+-}
+confirmed : String -> Msg
+confirmed key =
+    TasksMsg (Tasks.confirmed key)
+
+
+{-| What the server holds: the warranty line, the form, the tasks and the history.
 -}
 show : ItemView -> Model -> Model
 show v model =
@@ -95,6 +115,7 @@ show v model =
         , form = H.formOf v.ownership
         , saving = False
         , error = Nothing
+        , tasks = Tasks.show v model.tasks
     }
 
 
@@ -195,6 +216,34 @@ update { itemId, category, storageOk } msg model =
                     _ ->
                         ( model, Cmd.none, False )
 
+        TasksMsg m ->
+            let
+                ( tasks, cmd, changed ) =
+                    Tasks.update { itemId = itemId, category = category } m model.tasks
+            in
+            ( { model | tasks = tasks }
+            , Cmd.batch
+                [ Cmd.map TasksMsg cmd
+                , if changed then
+                    Api.getJson ("/api/maintenance/items/" ++ itemId) H.itemViewDecoder (Reloaded itemId)
+
+                  else
+                    Cmd.none
+                ]
+            , False
+            )
+
+        Reloaded forItem (Ok v) ->
+            -- After a task or the history changed: only they are refreshed, what is typed in the purchase form stays.
+            if forItem == itemId then
+                ( { model | tasks = Tasks.show v model.tasks }, Cmd.none, False )
+
+            else
+                ( model, Cmd.none, False )
+
+        Reloaded _ (Err _) ->
+            ( model, Cmd.none, False )
+
 
 view : Shared -> { a | id : String, category : String } -> Model -> Html Msg
 view shared item model =
@@ -206,6 +255,7 @@ view shared item model =
         (h3 [] [ text (t "maintenance.section.title") ]
             :: (if model.loaded then
                     [ viewWarranty shared item.id model, viewReceipt shared (H.catalogModels item.category) model, viewForm shared model ]
+                        ++ List.map (Html.map TasksMsg) (Tasks.view shared model.tasks)
 
                 else
                     case model.error of

@@ -10,7 +10,7 @@ import Pages.OffGrid.Catalog as Catalog
 import Test exposing (Test, describe, test)
 
 
-{-| The texts of the pill and of the catalog's warranty, as in locales/en.json and locales/pt-BR.json.
+{-| The texts of the pill, of the catalog's warranty and of the tasks, as in locales/en.json and locales/pt-BR.json.
 -}
 texts : Locale -> I18n.I18n
 texts locale =
@@ -27,6 +27,13 @@ texts locale =
             , ( "maintenance.catalog.warranty.months", "{n} months warranty" )
             , ( "maintenance.catalog.warranty.month1", "1 month warranty" )
             , ( "maintenance.catalog.warranty.unknown", "No warranty stated in the listing" )
+            , ( "maintenance.tasks.every", "every {n} days" )
+            , ( "maintenance.tasks.every1", "every day" )
+            , ( "maintenance.tasks.overdue", "{n} days overdue" )
+            , ( "maintenance.tasks.overdue1", "1 day overdue" )
+            , ( "maintenance.tasks.dueToday", "due today" )
+            , ( "maintenance.tasks.dueIn", "in {n} days" )
+            , ( "maintenance.tasks.dueIn1", "in 1 day" )
             ]
     , pt =
         Dict.fromList
@@ -40,6 +47,13 @@ texts locale =
             , ( "maintenance.catalog.warranty.months", "Garantia de {n} meses" )
             , ( "maintenance.catalog.warranty.month1", "Garantia de 1 mês" )
             , ( "maintenance.catalog.warranty.unknown", "Garantia não informada no anúncio" )
+            , ( "maintenance.tasks.every", "a cada {n} dias" )
+            , ( "maintenance.tasks.every1", "todo dia" )
+            , ( "maintenance.tasks.overdue", "venceu há {n} dias" )
+            , ( "maintenance.tasks.overdue1", "venceu há 1 dia" )
+            , ( "maintenance.tasks.dueToday", "vence hoje" )
+            , ( "maintenance.tasks.dueIn", "em {n} dias" )
+            , ( "maintenance.tasks.dueIn1", "em 1 dia" )
             ]
     }
 
@@ -62,6 +76,15 @@ saved =
 catalogModel : Float -> H.CatalogModel
 catalogModel warrantyYears =
     { id = "felicity-8048", name = "Felicity IVEM8048 8 kW", store = "Mercado Livre", price = 5049.99, warrantyYears = warrantyYears }
+
+
+panelClean : H.Template
+panelClean =
+    { id = "panel-clean"
+    , everyDays = 90
+    , titleEn = "Clean the panels (water and a soft cloth, early morning or late afternoon)"
+    , titlePt = "Limpar os painéis (água e pano macio, de manhã cedo ou no fim da tarde)"
+    }
 
 
 nothingFound : H.Found
@@ -196,14 +219,91 @@ suite =
                     |> Expect.equal "{\"purchasedAt\":null,\"store\":\"\",\"price\":null,\"warrantyMonths\":null,\"warrantyUntil\":null,\"warrantySource\":\"typed\",\"catalogId\":null,\"receiptDocumentId\":null}"
         , test "the server's answer is read, with nothing saved too" <|
             \_ ->
-                [ "{\"itemId\":\"it1\",\"ownership\":{\"purchasedAt\":\"2025-03-10\",\"store\":\"Loja Solar Exemplo\",\"price\":4890.0,\"warrantyMonths\":24,\"warrantyUntil\":\"2027-03-10\",\"warrantySource\":\"receipt\",\"catalogId\":null,\"receiptDocumentId\":\"doc1\",\"updatedAt\":1766000000000},\"warranty\":{\"until\":\"2027-03-10\",\"daysLeft\":447,\"status\":\"active\"},\"tasks\":[],\"logs\":[]}"
+                [ "{\"itemId\":\"it1\",\"today\":\"2025-12-18\",\"ownership\":{\"purchasedAt\":\"2025-03-10\",\"store\":\"Loja Solar Exemplo\",\"price\":4890.0,\"warrantyMonths\":24,\"warrantyUntil\":\"2027-03-10\",\"warrantySource\":\"receipt\",\"catalogId\":null,\"receiptDocumentId\":\"doc1\",\"updatedAt\":1766000000000},\"warranty\":{\"until\":\"2027-03-10\",\"daysLeft\":447,\"status\":\"active\"},\"tasks\":[],\"logs\":[]}"
                 , "{\"itemId\":\"it1\",\"ownership\":null,\"warranty\":{\"until\":null,\"daysLeft\":null,\"status\":\"none\"},\"tasks\":[],\"logs\":[]}"
                 ]
                     |> List.map (D.decodeString H.itemViewDecoder >> Result.toMaybe)
                     |> Expect.equal
-                        [ Just { ownership = Just saved, warranty = { until = Just "2027-03-10", daysLeft = Just 447, status = "active" } }
-                        , Just { ownership = Nothing, warranty = { until = Nothing, daysLeft = Nothing, status = "none" } }
+                        [ Just { ownership = Just saved, warranty = { until = Just "2027-03-10", daysLeft = Just 447, status = "active" }, today = "2025-12-18", tasks = [], logs = [] }
+                        , Just { ownership = Nothing, warranty = { until = Nothing, daysLeft = Nothing, status = "none" }, today = "", tasks = [], logs = [] }
                         ]
+        , test "the tasks and the history of the server's answer are read, in its order" <|
+            \_ ->
+                "{\"itemId\":\"it1\",\"today\":\"2026-03-10\",\"ownership\":null,\"warranty\":{\"until\":null,\"daysLeft\":null,\"status\":\"none\"},\"tasks\":[{\"id\":\"t1\",\"itemId\":\"it1\",\"title\":\"Limpar os painéis\",\"everyDays\":90,\"lastDoneAt\":null,\"nextDueAt\":\"2026-03-05\",\"templateId\":\"panel-clean\",\"notes\":\"\",\"active\":true,\"createdAt\":1766000000000,\"dueInDays\":-5,\"status\":\"overdue\"},{\"id\":\"t2\",\"itemId\":\"it1\",\"title\":\"Reapertar\",\"everyDays\":180,\"lastDoneAt\":\"2026-01-01\",\"nextDueAt\":\"2026-06-30\",\"templateId\":null,\"notes\":\"\",\"active\":false,\"createdAt\":1766000000001,\"dueInDays\":112,\"status\":\"upcoming\"}],\"logs\":[{\"id\":\"l1\",\"itemId\":\"it1\",\"taskId\":\"t1\",\"doneAt\":\"2026-03-10\",\"what\":\"Limpar os painéis\",\"notes\":\"\",\"cost\":120.0,\"createdAt\":1766000000000},{\"id\":\"l2\",\"itemId\":\"it1\",\"taskId\":null,\"doneAt\":\"2026-02-01\",\"what\":\"Troca do disjuntor\",\"notes\":\"40 A\",\"cost\":null,\"createdAt\":1766000000002}]}"
+                    |> D.decodeString H.itemViewDecoder
+                    |> Result.map (\v -> ( v.today, v.tasks, v.logs ))
+                    |> Expect.equal
+                        (Ok
+                            ( "2026-03-10"
+                            , [ { id = "t1", title = "Limpar os painéis", everyDays = 90, nextDueAt = "2026-03-05", active = True, dueInDays = -5, status = "overdue" }
+                              , { id = "t2", title = "Reapertar", everyDays = 180, nextDueAt = "2026-06-30", active = False, dueInDays = 112, status = "upcoming" }
+                              ]
+                            , [ { id = "l1", doneAt = "2026-03-10", what = "Limpar os painéis", notes = "", cost = Just 120 }
+                              , { id = "l2", doneAt = "2026-02-01", what = "Troca do disjuntor", notes = "40 A", cost = Nothing }
+                              ]
+                            )
+                        )
+        , test "when a task is due, in Portuguese: overdue, overdue by a day, today, in a day, in days" <|
+            \_ ->
+                List.map (H.dueText (I18n.tv (texts PtBR))) [ -5, -1, 0, 1, 12 ]
+                    |> Expect.equal [ "venceu há 5 dias", "venceu há 1 dia", "vence hoje", "em 1 dia", "em 12 dias" ]
+        , test "when a task is due, in English" <|
+            \_ ->
+                List.map (H.dueText (I18n.tv (texts En))) [ -5, -1, 0, 1, 12 ]
+                    |> Expect.equal [ "5 days overdue", "1 day overdue", "due today", "in 1 day", "in 12 days" ]
+        , test "how often a task repeats: every 90 days, every day" <|
+            \_ ->
+                [ H.everyText (I18n.tv (texts PtBR)) 90, H.everyText (I18n.tv (texts PtBR)) 1, H.everyText (I18n.tv (texts En)) 90, H.everyText (I18n.tv (texts En)) 1 ]
+                    |> Expect.equal [ "a cada 90 dias", "todo dia", "every 90 days", "every day" ]
+        , test "task colour: overdue is bad, today warns, upcoming is ok" <|
+            \_ -> List.map H.duePillClass [ "overdue", "today", "upcoming" ] |> Expect.equal [ "is-bad", "is-warn", "is-ok" ]
+        , test "a history row: the day as day/month/year and the cost in reais" <|
+            \_ ->
+                ( [ H.dayMonthYear "2026-03-10", H.dayMonthYear "2025-12-01", H.dayMonthYear "ontem" ], H.reais 120 )
+                    |> Expect.equal ( [ "10/03/2026", "01/12/2025", "ontem" ], "R$ 120,00" )
+        , test "a suggestion fills the title in the screen's language and the days, and is remembered when the title is edited" <|
+            \_ ->
+                [ H.applyTemplate True panelClean { emptyTask | next = "2026-04-01" }
+                , H.applyTemplate False panelClean H.emptyTaskForm
+                , H.applyTemplate True panelClean H.emptyTaskForm |> (\f -> { f | title = "Lavar os painéis" })
+                ]
+                    |> Expect.equal
+                        [ { title = "Limpar os painéis (água e pano macio, de manhã cedo ou no fim da tarde)", every = "90", next = "2026-04-01", templateId = Just "panel-clean" }
+                        , { title = "Clean the panels (water and a soft cloth, early morning or late afternoon)", every = "90", next = "", templateId = Just "panel-clean" }
+                        , { title = "Lavar os painéis", every = "90", next = "", templateId = Just "panel-clean" }
+                        ]
+        , test "a new task is sent for the item; an empty next date is null" <|
+            \_ ->
+                [ H.encodeTask "it1" (H.applyTemplate True { panelClean | titlePt = "Limpar os painéis" } H.emptyTaskForm)
+                , H.encodeTask "it1" { title = "Trocar o filtro", every = "30", next = "2026-04-01", templateId = Nothing }
+                , H.encodeTask "it1" { title = "", every = "", next = "", templateId = Nothing }
+                , H.encodeTask "it1" { title = "x", every = "muitos", next = "", templateId = Nothing }
+                ]
+                    |> List.map (E.encode 0)
+                    |> Expect.equal
+                        [ "{\"itemId\":\"it1\",\"title\":\"Limpar os painéis\",\"everyDays\":90,\"nextDueAt\":null,\"templateId\":\"panel-clean\"}"
+                        , "{\"itemId\":\"it1\",\"title\":\"Trocar o filtro\",\"everyDays\":30,\"nextDueAt\":\"2026-04-01\",\"templateId\":null}"
+                        , "{\"itemId\":\"it1\",\"title\":\"\",\"everyDays\":null,\"nextDueAt\":null,\"templateId\":null}"
+                        , "{\"itemId\":\"it1\",\"title\":\"x\",\"everyDays\":\"muitos\",\"nextDueAt\":null,\"templateId\":null}"
+                        ]
+        , test "done and a maintenance on its own are sent with the day, the notes and the cost as a number or null" <|
+            \_ ->
+                [ H.encodeDone { date = "2026-03-10", notes = "com água", cost = "120" }
+                , H.encodeDone { date = "", notes = "", cost = "" }
+                , H.encodeLog "it1" { date = "2026-03-10", what = "Troca do disjuntor", notes = "40 A", cost = "85.5" }
+                , H.encodeLog "it1" { date = "2026-03-10", what = "", notes = "", cost = "" }
+                ]
+                    |> List.map (E.encode 0)
+                    |> Expect.equal
+                        [ "{\"doneAt\":\"2026-03-10\",\"notes\":\"com água\",\"cost\":120}"
+                        , "{\"doneAt\":null,\"notes\":\"\",\"cost\":null}"
+                        , "{\"itemId\":\"it1\",\"doneAt\":\"2026-03-10\",\"what\":\"Troca do disjuntor\",\"notes\":\"40 A\",\"cost\":85.5}"
+                        , "{\"itemId\":\"it1\",\"doneAt\":\"2026-03-10\",\"what\":\"\",\"notes\":\"\",\"cost\":null}"
+                        ]
+        , test "the suggestions of a category are read" <|
+            \_ ->
+                D.decodeString H.templatesDecoder "[{\"id\":\"panel-clean\",\"categories\":[\"panel\"],\"everyDays\":90,\"titleEn\":\"Clean the panels (water and a soft cloth, early morning or late afternoon)\",\"titlePt\":\"Limpar os painéis (água e pano macio, de manhã cedo ou no fim da tarde)\"}]"
+                    |> Expect.equal (Ok [ panelClean ])
         , test "the receipt answer is read: null is what the file does not say" <|
             \_ ->
                 D.decodeString H.foundDecoder "{\"purchasedAt\":\"2025-03-10\",\"store\":\"Loja Solar Exemplo\",\"price\":4890.0,\"warrantyMonths\":24,\"warrantyUntil\":null}"
@@ -214,3 +314,8 @@ suite =
 emptyTyped : H.Form
 emptyTyped =
     H.emptyForm
+
+
+emptyTask : H.TaskForm
+emptyTask =
+    H.emptyTaskForm

@@ -46,6 +46,32 @@
 .maint-form-wide { grid-column: 1 / -1; }
 .maint-saved { color: var(--accent-battery); font-size: 13px; }
 
+/* Tasks and history, below the purchase form. */
+.maint-block { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px; min-width: 0; }
+.lib-root .maint-block h4 { margin: 0; }
+.maint-block > .lib-muted { margin: 0; }
+.maint-add { align-self: flex-start; }
+.maint-tasks, .maint-logs { display: flex; flex-direction: column; gap: 8px; }
+.maint-task, .maint-log {
+  display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0;
+  background: var(--bg-primary); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+}
+.maint-task.is-inactive { opacity: .6; }
+.maint-task-main, .maint-log-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.maint-task-main strong, .maint-log-main strong, .maint-log-main .lib-muted { overflow-wrap: anywhere; }
+.maint-task-meta { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.maint-task-meta .lib-muted, .maint-log-main .lib-muted { margin: 0; }
+.maint-task-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.maint-log-date { color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.maint-log-cost { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.maint-log .dm-btn { margin-left: auto; }
+/* The small forms ("done", add a task, record a maintenance) share the purchase form's grid. */
+.maint-inline-form { flex-basis: 100%; min-width: 0; }
+.maint-task .maint-inline-form { border-top: 1px dashed var(--border); padding-top: 10px; }
+.maint-suggestions { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.maint-suggestions .lib-muted { margin: 0; }
+.maint-suggestions .lib-chip { text-align: left; }
+
 @media (max-width: 900px) {
   .maint-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -60,4 +86,12 @@
   .maint-catalog-option { font-size: 14px; padding: 11px 12px; }
   .maint-receipt > .lib-muted { flex: none; }
   .maint-form-actions { flex-wrap: wrap; }
+  .maint-task-actions { width: 100%; }
+  .maint-task-actions .dm-btn { flex: 1 1 0; min-height: 40px; font-size: 14px; }
+  /* A history row: the day and Remove on the first line, then what was done, then the cost. */
+  .maint-log { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .maint-log .dm-btn { grid-column: 2; grid-row: 1; min-height: 40px; font-size: 14px; }
+  .maint-log-main, .maint-log-cost { grid-column: 1 / -1; }
+  .maint-add { align-self: stretch; }
+  .maint-suggestions .lib-chip { border-radius: 12px; font-size: 14px; }
 }

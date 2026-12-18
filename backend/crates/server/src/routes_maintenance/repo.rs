@@ -1,6 +1,6 @@
-//! Maintenance tables (module-owned, created on first use). Only
-//! `maint_ownership` has code so far; tasks, logs and sent reminders are
-//! created now and filled by the next deliveries.
+//! Maintenance tables (module-owned, created on first use): the purchase
+//! and warranty of an item, its recurring tasks and the log of what was done.
+//! `maint_reminders_sent` is created now and filled by a later delivery.
 
 use anyhow::Result;
 use nunsolar_core::now_ms;
@@ -98,6 +98,135 @@ pub fn put_ownership(c: &Connection, item_id: &str, o: &Ownership) -> Result<Own
     Ok(get_ownership(c, item_id)?.expect("just saved"))
 }
 
+/// A recurring task of one Library item, or of the whole house (`item_id` null).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Task {
+    pub id: String,
+    pub item_id: Option<String>,
+    pub title: String,
+    pub every_days: i64,
+    pub last_done_at: Option<String>,
+    pub next_due_at: String,
+    pub template_id: Option<String>,
+    pub notes: String,
+    pub active: bool,
+    pub created_at: i64,
+}
+
+/// One maintenance that happened: from a task, or on its own (`task_id` null).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Log {
+    pub id: String,
+    pub item_id: Option<String>,
+    pub task_id: Option<String>,
+    pub done_at: String,
+    pub what: String,
+    pub notes: String,
+    pub cost: Option<f64>,
+    pub created_at: i64,
+}
+
+fn row_task(r: &Row) -> rusqlite::Result<Task> {
+    Ok(Task {
+        id: r.get("id")?,
+        item_id: r.get("item_id")?,
+        title: r.get("title")?,
+        every_days: r.get("every_days")?,
+        last_done_at: r.get("last_done_at")?,
+        next_due_at: r.get("next_due_at")?,
+        template_id: r.get("template_id")?,
+        notes: r.get("notes")?,
+        active: r.get::<_, i64>("active")? != 0,
+        created_at: r.get("created_at")?,
+    })
+}
+
+fn row_log(r: &Row) -> rusqlite::Result<Log> {
+    Ok(Log {
+        id: r.get("id")?,
+        item_id: r.get("item_id")?,
+        task_id: r.get("task_id")?,
+        done_at: r.get("done_at")?,
+        what: r.get("what")?,
+        notes: r.get("notes")?,
+        cost: r.get("cost")?,
+        created_at: r.get("created_at")?,
+    })
+}
+
+pub fn get_task(c: &Connection, id: &str) -> Result<Option<Task>> {
+    Ok(c.query_row("SELECT * FROM maint_tasks WHERE id = ?", [id], row_task).optional()?)
+}
+
+/// The tasks of an item, active or not: the next one due first, then by title.
+pub fn item_tasks(c: &Connection, item_id: &str) -> Result<Vec<Task>> {
+    let mut st = c.prepare("SELECT * FROM maint_tasks WHERE item_id = ? ORDER BY next_due_at ASC, title ASC, created_at ASC, rowid ASC")?;
+    let rows = st.query_map([item_id], row_task)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub fn insert_task(c: &Connection, t: &Task) -> Result<()> {
+    c.execute(
+        "INSERT INTO maint_tasks (id, item_id, title, every_days, last_done_at, next_due_at, template_id, notes, active, created_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+        params![t.id, t.item_id, t.title, t.every_days, t.last_done_at, t.next_due_at, t.template_id, t.notes, t.active as i64, t.created_at],
+    )?;
+    Ok(())
+}
+
+/// Saves every field but `id` and `created_at`.
+pub fn update_task(c: &Connection, t: &Task) -> Result<()> {
+    c.execute(
+        "UPDATE maint_tasks SET item_id=?2, title=?3, every_days=?4, last_done_at=?5, next_due_at=?6, template_id=?7, notes=?8, active=?9 WHERE id=?1",
+        params![t.id, t.item_id, t.title, t.every_days, t.last_done_at, t.next_due_at, t.template_id, t.notes, t.active as i64],
+    )?;
+    Ok(())
+}
+
+/// Removes the task. Its logs stay as history, no longer tied to a task.
+pub fn delete_task(c: &Connection, id: &str) -> Result<()> {
+    let tx = c.unchecked_transaction()?;
+    tx.execute("UPDATE maint_logs SET task_id = NULL WHERE task_id = ?", [id])?;
+    tx.execute("DELETE FROM maint_tasks WHERE id = ?", [id])?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// A task was done: its new dates and the log of it, saved together.
+pub fn save_done(c: &Connection, task: &Task, log: &Log) -> Result<()> {
+    let tx = c.unchecked_transaction()?;
+    update_task(&tx, task)?;
+    insert_log(&tx, log)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn get_log(c: &Connection, id: &str) -> Result<Option<Log>> {
+    Ok(c.query_row("SELECT * FROM maint_logs WHERE id = ?", [id], row_log).optional()?)
+}
+
+/// The history of an item: the latest day first, then the latest recorded.
+pub fn item_logs(c: &Connection, item_id: &str) -> Result<Vec<Log>> {
+    let mut st = c.prepare("SELECT * FROM maint_logs WHERE item_id = ? ORDER BY done_at DESC, created_at DESC, rowid DESC")?;
+    let rows = st.query_map([item_id], row_log)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub fn insert_log(c: &Connection, l: &Log) -> Result<()> {
+    c.execute(
+        "INSERT INTO maint_logs (id, item_id, task_id, done_at, what, notes, cost, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+        params![l.id, l.item_id, l.task_id, l.done_at, l.what, l.notes, l.cost, l.created_at],
+    )?;
+    Ok(())
+}
+
+pub fn delete_log(c: &Connection, id: &str) -> Result<()> {
+    c.execute("DELETE FROM maint_logs WHERE id = ?", [id])?;
+    Ok(())
+}
+
 /// Everything the module keeps about one Library item. The Library calls this
 /// when it deletes the item, so the tables are created here when they are
 /// not there yet.
@@ -180,6 +309,116 @@ mod tests {
         for table in ["maint_ownership", "maint_tasks", "maint_logs"] {
             assert_eq!((count(table, "it1"), count(table, "it2")), (0, 1), "{table}");
         }
+    }
+
+    fn task(id: &str, item: &str, title: &str, next: &str) -> Task {
+        Task {
+            id: id.into(),
+            item_id: Some(item.into()),
+            title: title.into(),
+            every_days: 90,
+            last_done_at: None,
+            next_due_at: next.into(),
+            template_id: Some("panel-clean".into()),
+            notes: String::new(),
+            active: true,
+            created_at: 1,
+        }
+    }
+
+    fn log(id: &str, item: &str, task: Option<&str>, done: &str, created_at: i64) -> Log {
+        Log {
+            id: id.into(),
+            item_id: Some(item.into()),
+            task_id: task.map(Into::into),
+            done_at: done.into(),
+            what: "Limpar os painéis".into(),
+            notes: String::new(),
+            cost: Some(120.0),
+            created_at,
+        }
+    }
+
+    #[test]
+    fn a_task_is_saved_read_and_changed() {
+        let c = db();
+        assert_eq!(get_task(&c, "t1").unwrap(), None);
+        let t = task("t1", "it1", "Limpar os painéis", "2026-03-10");
+        insert_task(&c, &t).unwrap();
+        assert_eq!(get_task(&c, "t1").unwrap(), Some(t.clone()));
+        let changed = Task {
+            item_id: None,
+            title: "Outra".into(),
+            every_days: 30,
+            last_done_at: Some("2026-03-01".into()),
+            next_due_at: "2026-03-31".into(),
+            template_id: None,
+            notes: "n".into(),
+            active: false,
+            ..t
+        };
+        update_task(&c, &Task { created_at: 999, ..changed.clone() }).unwrap();
+        assert_eq!(get_task(&c, "t1").unwrap(), Some(changed), "created_at is not changed");
+    }
+
+    #[test]
+    fn tasks_come_by_next_date_then_title_and_only_of_the_item() {
+        let c = db();
+        for t in [
+            task("t1", "it1", "Reapertar", "2026-06-01"),
+            task("t2", "it1", "Limpar", "2026-03-10"),
+            task("t3", "it1", "Conferir", "2026-06-01"),
+            Task { active: false, ..task("t4", "it1", "Parada", "2026-01-01") },
+            task("t5", "it2", "De outro item", "2026-01-01"),
+            Task { item_id: None, ..task("t6", "", "Da casa", "2026-01-01") },
+        ] {
+            insert_task(&c, &t).unwrap();
+        }
+        let ids: Vec<String> = item_tasks(&c, "it1").unwrap().into_iter().map(|t| t.id).collect();
+        assert_eq!(ids, ["t4", "t2", "t3", "t1"]);
+    }
+
+    #[test]
+    fn logs_come_latest_day_first_then_latest_recorded() {
+        let c = db();
+        for l in [
+            log("l1", "it1", None, "2026-03-10", 1),
+            log("l2", "it1", None, "2026-04-01", 2),
+            log("l3", "it1", None, "2026-03-10", 3),
+            log("l4", "it1", None, "2026-03-10", 3),
+            log("l5", "it2", None, "2026-05-01", 4),
+        ] {
+            insert_log(&c, &l).unwrap();
+        }
+        let ids: Vec<String> = item_logs(&c, "it1").unwrap().into_iter().map(|l| l.id).collect();
+        assert_eq!(ids, ["l2", "l4", "l3", "l1"]);
+        assert_eq!(get_log(&c, "l2").unwrap(), Some(log("l2", "it1", None, "2026-04-01", 2)));
+        delete_log(&c, "l2").unwrap();
+        assert_eq!(get_log(&c, "l2").unwrap(), None);
+    }
+
+    #[test]
+    fn deleting_a_task_keeps_its_logs_without_the_task() {
+        let c = db();
+        insert_task(&c, &task("t1", "it1", "Limpar", "2026-03-10")).unwrap();
+        insert_task(&c, &task("t2", "it1", "Reapertar", "2026-03-10")).unwrap();
+        insert_log(&c, &log("l1", "it1", Some("t1"), "2026-03-10", 1)).unwrap();
+        insert_log(&c, &log("l2", "it1", Some("t2"), "2026-03-10", 2)).unwrap();
+        delete_task(&c, "t1").unwrap();
+        assert_eq!(get_task(&c, "t1").unwrap(), None);
+        assert_eq!(get_log(&c, "l1").unwrap().unwrap().task_id, None);
+        assert_eq!(get_log(&c, "l2").unwrap().unwrap().task_id.as_deref(), Some("t2"));
+    }
+
+    #[test]
+    fn a_done_task_saves_its_dates_and_the_log_together() {
+        let c = db();
+        let t = task("t1", "it1", "Limpar", "2026-03-10");
+        insert_task(&c, &t).unwrap();
+        let done = Task { last_done_at: Some("2026-03-10".into()), next_due_at: "2026-06-08".into(), ..t };
+        save_done(&c, &done, &log("l1", "it1", Some("t1"), "2026-03-10", 5)).unwrap();
+        assert_eq!(get_task(&c, "t1").unwrap(), Some(done));
+        assert_eq!(item_logs(&c, "it1").unwrap().len(), 1);
     }
 
     #[test]

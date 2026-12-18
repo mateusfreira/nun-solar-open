@@ -1,17 +1,32 @@
 module Pages.Library.Maintenance.Helpers exposing
     ( CatalogModel
+    , DoneForm
     , Field(..)
     , Form
     , Found
     , ItemView
+    , Log
+    , LogForm
     , Ownership
+    , Task
+    , TaskForm
+    , Template
     , Warranty
     , applyCatalog
     , applyReceipt
+    , applyTemplate
     , catalogModels
     , catalogMonths
     , catalogWarrantyText
+    , dayMonthYear
+    , duePillClass
+    , dueText
     , emptyForm
+    , emptyTaskForm
+    , encodeDone
+    , encodeLog
+    , encodeTask
+    , everyText
     , encodeForm
     , formOf
     , foundDecoder
@@ -21,11 +36,14 @@ module Pages.Library.Maintenance.Helpers exposing
     , pillText
     , reais
     , setField
+    , templateTitle
+    , templatesDecoder
     )
 
 {-| Pure helpers of the "Maintenance and warranty" section of a Library item
 (unit-tested): the shapes of /api/maintenance, the purchase form, the
-warranty texts and the models of the planner's catalog.
+warranty texts, the models of the planner's catalog, and the texts and
+bodies of the recurring tasks and of the history.
 -}
 
 import Json.Decode as D
@@ -53,8 +71,36 @@ type alias Warranty =
     { until : Maybe String, daysLeft : Maybe Int, status : String }
 
 
+{-| A recurring task of the item. `dueInDays` (negative = overdue) and
+`status` ("overdue" | "today" | "upcoming") are worked out by the server.
+-}
+type alias Task =
+    { id : String
+    , title : String
+    , everyDays : Int
+    , nextDueAt : String
+    , active : Bool
+    , dueInDays : Int
+    , status : String
+    }
+
+
+{-| One maintenance that happened: from a task, or on its own.
+-}
+type alias Log =
+    { id : String, doneAt : String, what : String, notes : String, cost : Maybe Float }
+
+
+{-| A suggested task for a Library category.
+-}
+type alias Template =
+    { id : String, everyDays : Int, titleEn : String, titlePt : String }
+
+
+{-| `today` is the house's current date (`YYYY-MM-DD`).
+-}
 type alias ItemView =
-    { ownership : Maybe Ownership, warranty : Warranty }
+    { ownership : Maybe Ownership, warranty : Warranty, today : String, tasks : List Task, logs : List Log }
 
 
 {-| What a model read from a receipt; `Nothing` is what the file does not say.
@@ -117,7 +163,7 @@ ownershipDecoder =
 -}
 itemViewDecoder : D.Decoder ItemView
 itemViewDecoder =
-    D.map2 ItemView
+    D.map5 ItemView
         (nullable "ownership" ownershipDecoder)
         (D.field "warranty"
             (D.map3 Warranty
@@ -125,6 +171,44 @@ itemViewDecoder =
                 (nullable "daysLeft" D.int)
                 (D.map (Maybe.withDefault "none") (nullable "status" D.string))
             )
+        )
+        (D.map (Maybe.withDefault "") (nullable "today" D.string))
+        (D.map (Maybe.withDefault []) (nullable "tasks" (D.list taskDecoder)))
+        (D.map (Maybe.withDefault []) (nullable "logs" (D.list logDecoder)))
+
+
+taskDecoder : D.Decoder Task
+taskDecoder =
+    D.map7 Task
+        (D.field "id" D.string)
+        (D.field "title" D.string)
+        (D.field "everyDays" D.int)
+        (D.field "nextDueAt" D.string)
+        (D.map (Maybe.withDefault True) (nullable "active" D.bool))
+        (D.field "dueInDays" D.int)
+        (D.field "status" D.string)
+
+
+logDecoder : D.Decoder Log
+logDecoder =
+    D.map5 Log
+        (D.field "id" D.string)
+        (D.field "doneAt" D.string)
+        (D.field "what" D.string)
+        (D.map (Maybe.withDefault "") (nullable "notes" D.string))
+        (nullable "cost" D.float)
+
+
+{-| The answer of GET /api/maintenance/templates.
+-}
+templatesDecoder : D.Decoder (List Template)
+templatesDecoder =
+    D.list
+        (D.map4 Template
+            (D.field "id" D.string)
+            (D.field "everyDays" D.int)
+            (D.field "titleEn" D.string)
+            (D.field "titlePt" D.string)
         )
 
 
@@ -326,34 +410,11 @@ reais amount =
     "R$ " ++ sign ++ thousands (cents // 100) ++ "," ++ String.padLeft 2 '0' (String.fromInt (modBy 100 cents))
 
 
-{-| The PUT body. An empty field is null. A number that cannot be read goes
-as it was typed, so the server answers with its own message.
+{-| The PUT body. An empty field is null (see `numberOrNull` for a number that cannot be read).
 -}
 encodeForm : Form -> E.Value
 encodeForm f =
     let
-        textOrNull s =
-            if String.trim s == "" then
-                E.null
-
-            else
-                E.string (String.trim s)
-
-        numberOrNull parse s =
-            if String.trim s == "" then
-                E.null
-
-            else
-                parse (String.trim s) |> Maybe.withDefault (E.string s)
-
-        whole s =
-            case String.toInt s of
-                Just n ->
-                    Just (E.int n)
-
-                Nothing ->
-                    Maybe.map E.float (String.toFloat s)
-
         maybe =
             Maybe.map E.string >> Maybe.withDefault E.null
     in
@@ -361,7 +422,7 @@ encodeForm f =
         [ ( "purchasedAt", textOrNull f.purchasedAt )
         , ( "store", E.string f.store )
         , ( "price", numberOrNull (String.toFloat >> Maybe.map E.float) f.price )
-        , ( "warrantyMonths", numberOrNull whole f.warrantyMonths )
+        , ( "warrantyMonths", numberOrNull wholeNumber f.warrantyMonths )
         , ( "warrantyUntil", textOrNull f.warrantyUntil )
         , ( "warrantySource", E.string f.warrantySource )
         , ( "catalogId", maybe f.catalogId )
@@ -416,3 +477,176 @@ pillClass status =
 
         _ ->
             "is-bad"
+
+
+-- TASKS AND HISTORY
+
+
+{-| When a task is due: "5 days overdue", "1 day overdue", "due today", "in
+1 day", "in 12 days". Takes the translator.
+-}
+dueText : (String -> List ( String, String ) -> String) -> Int -> String
+dueText tv dueInDays =
+    if dueInDays < -1 then
+        tv "maintenance.tasks.overdue" [ ( "n", String.fromInt (abs dueInDays) ) ]
+
+    else if dueInDays == -1 then
+        tv "maintenance.tasks.overdue1" []
+
+    else if dueInDays == 0 then
+        tv "maintenance.tasks.dueToday" []
+
+    else if dueInDays == 1 then
+        tv "maintenance.tasks.dueIn1" []
+
+    else
+        tv "maintenance.tasks.dueIn" [ ( "n", String.fromInt dueInDays ) ]
+
+
+{-| "every 90 days", "every day".
+-}
+everyText : (String -> List ( String, String ) -> String) -> Int -> String
+everyText tv everyDays =
+    if everyDays == 1 then
+        tv "maintenance.tasks.every1" []
+
+    else
+        tv "maintenance.tasks.every" [ ( "n", String.fromInt everyDays ) ]
+
+
+{-| The Library pill class of a task's status.
+-}
+duePillClass : String -> String
+duePillClass status =
+    case status of
+        "overdue" ->
+            "is-bad"
+
+        "today" ->
+            "is-warn"
+
+        _ ->
+            "is-ok"
+
+
+{-| `2026-03-10` → `10/03/2026`.
+-}
+dayMonthYear : String -> String
+dayMonthYear date =
+    case String.split "-" date of
+        [ year, month, day ] ->
+            day ++ "/" ++ month ++ "/" ++ year
+
+        _ ->
+            date
+
+
+{-| The title of a suggestion in the screen's language (Portuguese or English).
+-}
+templateTitle : Bool -> Template -> String
+templateTitle portuguese template =
+    if portuguese then
+        template.titlePt
+
+    else
+        template.titleEn
+
+
+{-| The "add task" form as typed. `templateId` has no input: it is the suggestion that was pressed.
+-}
+type alias TaskForm =
+    { title : String, every : String, next : String, templateId : Maybe String }
+
+
+emptyTaskForm : TaskForm
+emptyTaskForm =
+    { title = "", every = "", next = "", templateId = Nothing }
+
+
+{-| A suggestion was pressed: it fills the title and the days, and is
+remembered (editing the title afterwards keeps it). The next date is not touched.
+-}
+applyTemplate : Bool -> Template -> TaskForm -> TaskForm
+applyTemplate portuguese template f =
+    { f | title = templateTitle portuguese template, every = String.fromInt template.everyDays, templateId = Just template.id }
+
+
+{-| The "done" form of a task: the day, and optional notes and cost.
+-}
+type alias DoneForm =
+    { date : String, notes : String, cost : String }
+
+
+{-| The form of a maintenance recorded on its own.
+-}
+type alias LogForm =
+    { date : String, what : String, notes : String, cost : String }
+
+
+textOrNull : String -> E.Value
+textOrNull s =
+    if String.trim s == "" then
+        E.null
+
+    else
+        E.string (String.trim s)
+
+
+{-| An empty field is null. A number that cannot be read goes as it was
+typed, so the server answers with its own message.
+-}
+numberOrNull : (String -> Maybe E.Value) -> String -> E.Value
+numberOrNull parse s =
+    if String.trim s == "" then
+        E.null
+
+    else
+        parse (String.trim s) |> Maybe.withDefault (E.string s)
+
+
+wholeNumber : String -> Maybe E.Value
+wholeNumber s =
+    case String.toInt s of
+        Just n ->
+            Just (E.int n)
+
+        Nothing ->
+            Maybe.map E.float (String.toFloat s)
+
+
+{-| The body of POST /api/maintenance/tasks for the item. An empty next
+date is null: the server then counts the days from today.
+-}
+encodeTask : String -> TaskForm -> E.Value
+encodeTask itemId f =
+    E.object
+        [ ( "itemId", E.string itemId )
+        , ( "title", E.string f.title )
+        , ( "everyDays", numberOrNull wholeNumber f.every )
+        , ( "nextDueAt", textOrNull f.next )
+        , ( "templateId", f.templateId |> Maybe.map E.string |> Maybe.withDefault E.null )
+        ]
+
+
+{-| The body of POST /api/maintenance/tasks/{id}/done. An emptied date is null: the server uses today.
+-}
+encodeDone : DoneForm -> E.Value
+encodeDone f =
+    E.object
+        [ ( "doneAt", textOrNull f.date )
+        , ( "notes", E.string f.notes )
+        , ( "cost", numberOrNull (String.toFloat >> Maybe.map E.float) f.cost )
+        ]
+
+
+{-| The body of POST /api/maintenance/logs for the item.
+-}
+encodeLog : String -> LogForm -> E.Value
+encodeLog itemId f =
+    E.object
+        [ ( "itemId", E.string itemId )
+        , ( "doneAt", textOrNull f.date )
+        , ( "what", E.string f.what )
+        , ( "notes", E.string f.notes )
+        , ( "cost", numberOrNull (String.toFloat >> Maybe.map E.float) f.cost )
+        ]

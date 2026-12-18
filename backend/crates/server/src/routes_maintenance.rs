@@ -2,7 +2,8 @@
 //! items (there is no second inventory) with when and where each one was
 //! bought and until when its warranty lasts. The purchase data can be typed,
 //! or read from a receipt / warranty photo by a model (local first, see
-//! `receipt`). Nothing here turns a device on or off.
+//! `receipt`). Each item also has its recurring tasks and the history of what
+//! was done (see `tasks`). Nothing here turns a device on or off.
 //!
 //! Dates are `YYYY-MM-DD` strings: the house's local day, no time. "Today" is
 //! the current date in the house timezone, and the date math takes it as a
@@ -10,6 +11,8 @@
 
 mod receipt;
 mod repo;
+mod tasks;
+mod templates;
 
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -18,7 +21,7 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Extension, Json, Router};
 use chrono::{Months, NaiveDate};
 use nunsolar_core::now_ms;
@@ -28,7 +31,7 @@ use serde_json::{json, Value};
 use crate::app::App;
 use crate::routes_library::{self as library, llm};
 pub(crate) use repo::delete_item_rows;
-use repo::Ownership;
+use repo::{Log, Ownership, Task};
 
 type Ext = Extension<Arc<App>>;
 
@@ -79,6 +82,18 @@ pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/maintenance/items/{id}", get(get_item))
         .route("/api/maintenance/items/{id}/ownership", put(put_ownership))
         .route("/api/maintenance/items/{id}/receipt", post(read_receipt).layer(DefaultBodyLimit::max(receipt::MAX_BYTES + 1024)))
+        .route("/api/maintenance/templates", get(tasks::list_templates))
+        .route("/api/maintenance/tasks", post(tasks::create_task))
+        .route("/api/maintenance/tasks/{id}", put(tasks::update_task).delete(tasks::delete_task))
+        .route("/api/maintenance/tasks/{id}/done", post(tasks::done_task))
+        .route("/api/maintenance/logs", post(tasks::create_log))
+        .route("/api/maintenance/logs/{id}", delete(tasks::delete_log))
+}
+
+/// A JSON object body. It is read here, not by the Json extractor, so a
+/// missing or broken one is answered as `{error}` too.
+fn body_object(body: &Bytes) -> Result<Value, Response> {
+    serde_json::from_slice::<Value>(body).ok().filter(Value::is_object).ok_or_else(|| err(400, "Bad Request"))
 }
 
 // ── Dates ──
@@ -197,15 +212,23 @@ pub fn parse_ownership(body: &Value) -> Result<Ownership, &'static str> {
     })
 }
 
-/// What GET and PUT answer. Tasks and logs come with the next deliveries; their place is fixed now.
-pub fn item_view(item_id: &str, ownership: Option<&Ownership>, today: NaiveDate) -> Value {
+/// What GET and PUT answer: the purchase, the warranty and the tasks seen
+/// from `today`, and the history. Tasks and logs come in the order they are given.
+pub fn item_view(item_id: &str, ownership: Option<&Ownership>, item_tasks: &[Task], item_logs: &[Log], today: NaiveDate) -> Value {
     json!({
         "itemId": item_id,
+        "today": format_date(today),
         "ownership": ownership,
         "warranty": warranty(ownership.and_then(|o| o.warranty_until.as_deref()), today),
-        "tasks": [],
-        "logs": [],
+        "tasks": item_tasks.iter().map(|t| tasks::task_view(t, today)).collect::<Vec<_>>(),
+        "logs": item_logs,
     })
+}
+
+/// The view of an item as it is saved now.
+fn answer_item(app: &App, item_id: &str) -> Res {
+    let (ownership, item_tasks, item_logs) = db(app, |c| Ok((repo::get_ownership(c, item_id)?, repo::item_tasks(c, item_id)?, repo::item_logs(c, item_id)?)))?;
+    Ok(ok(item_view(item_id, ownership.as_ref(), &item_tasks, &item_logs, today(app))))
 }
 
 fn library_item(app: &App, id: &str) -> Result<library::Item, Response> {
@@ -214,18 +237,16 @@ fn library_item(app: &App, id: &str) -> Result<library::Item, Response> {
 
 async fn get_item(Extension(app): Ext, Path(id): Path<String>) -> Res {
     let item = library_item(&app, &id)?;
-    let ownership = db(&app, |c| repo::get_ownership(c, &item.id))?;
-    Ok(ok(item_view(&item.id, ownership.as_ref(), today(&app))))
+    answer_item(&app, &item.id)
 }
 
 async fn put_ownership(Extension(app): Ext, Path(id): Path<String>, body: Bytes) -> Res {
     let item = library_item(&app, &id)?;
-    // The body is read here, not by the Json extractor, so a broken one is answered as `{error}` too.
-    let body = serde_json::from_slice::<Value>(&body).ok().filter(Value::is_object).ok_or_else(|| err(400, "Bad Request"))?;
+    let body = body_object(&body)?;
     let input = parse_ownership(&body).map_err(|e| err(400, e))?;
     let saved = db(&app, |c| repo::put_ownership(c, &item.id, &input))?;
     tracing::info!(item = %item.id, until = ?saved.warranty_until, "Maintenance: ownership saved");
-    Ok(ok(item_view(&item.id, Some(&saved), today(&app))))
+    answer_item(&app, &item.id)
 }
 
 // ── Receipt ──
@@ -274,7 +295,7 @@ mod tests {
 
     use crate::config::Config;
 
-    fn d(s: &str) -> NaiveDate {
+    pub(super) fn d(s: &str) -> NaiveDate {
         parse_date(s).unwrap()
     }
 
@@ -390,7 +411,7 @@ mod tests {
 
     // ── over HTTP, on a real instance with an in-memory database ──
 
-    fn new_app() -> Arc<App> {
+    pub(super) fn new_app() -> Arc<App> {
         let mut cfg = Config::default();
         cfg.nundb.url = "ws://127.0.0.1:9".into();
         cfg.server.rule_eval_interval_ms = 3_600_000;
@@ -398,7 +419,7 @@ mod tests {
         App::start(cfg, Store::open_in_memory().unwrap(), live, None)
     }
 
-    async fn serve(app: Arc<App>) -> String {
+    pub(super) async fn serve(app: Arc<App>) -> String {
         let router = library::router::<()>().merge(super::router()).layer(Extension(app));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -406,7 +427,7 @@ mod tests {
         url
     }
 
-    async fn new_item(http: &reqwest::Client, url: &str) -> String {
+    pub(super) async fn new_item(http: &reqwest::Client, url: &str) -> String {
         let item: Value = http
             .post(format!("{url}/api/library/items"))
             .json(&json!({"name": "Inversor", "category": "inverter", "brand": "Felicity", "model": "IVEM5048"}))
@@ -419,7 +440,7 @@ mod tests {
         item["id"].as_str().unwrap().to_string()
     }
 
-    async fn answer(r: reqwest::Response) -> (u16, Value) {
+    pub(super) async fn answer(r: reqwest::Response) -> (u16, Value) {
         (r.status().as_u16(), r.json().await.unwrap())
     }
 
@@ -442,7 +463,8 @@ mod tests {
         let id = new_item(&http, &url).await;
         let (status, body) = answer(http.get(format!("{url}/api/maintenance/items/{id}")).send().await.unwrap()).await;
         assert_eq!(status, 200);
-        assert_eq!(body, json!({"itemId": id, "ownership": null, "warranty": {"until": null, "daysLeft": null, "status": "none"}, "tasks": [], "logs": []}));
+        let house_day = format_date(today(&app));
+        assert_eq!(body, json!({"itemId": id, "today": house_day, "ownership": null, "warranty": {"until": null, "daysLeft": null, "status": "none"}, "tasks": [], "logs": []}));
 
         let mut sent = full();
         sent["store"] = json!("  Loja Solar Exemplo ");
@@ -459,7 +481,7 @@ mod tests {
         let days_left = (d("2027-03-10") - today(&app)).num_days();
         assert_eq!(saved["warranty"]["until"], json!("2027-03-10"));
         assert_eq!(saved["warranty"]["daysLeft"], json!(days_left));
-        assert_eq!((&saved["itemId"], &saved["tasks"], &saved["logs"]), (&json!(id), &json!([]), &json!([])));
+        assert_eq!((&saved["itemId"], &saved["today"], &saved["tasks"], &saved["logs"]), (&json!(id), &json!(house_day), &json!([]), &json!([])));
         let (status, got) = answer(http.get(format!("{url}/api/maintenance/items/{id}")).send().await.unwrap()).await;
         assert_eq!((status, got), (200, saved));
 

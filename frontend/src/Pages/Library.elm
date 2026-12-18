@@ -761,6 +761,9 @@ update shared msg model =
             else if String.startsWith "library-doc:" key then
                 ( model, Api.request "DELETE" ("/api/library/documents/" ++ String.dropLeft 12 key) Http.emptyBody noBody Done, [] )
 
+            else if Maintenance.isConfirm key then
+                updateMaintenance (Maintenance.confirmed key) model
+
             else
                 ( model, Cmd.none, [] )
 
