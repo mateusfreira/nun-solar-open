@@ -922,6 +922,9 @@ navButton model item =
         ([ classList [ ( "sidebar-item", True ), ( "active", active ) ]
          , onClick (Navigate item.tab)
          , testid ("sidebar-item-" ++ item.id)
+
+         -- On a phone the menu is a strip of icons: the name is still there for a screen reader.
+         , attribute "aria-label" (navLabel model.i18n item)
          ]
             ++ (if model.collapsed then
                     [ title (navLabel model.i18n item ++ " — " ++ navDesc model.i18n item) ]
