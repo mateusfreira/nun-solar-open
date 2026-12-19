@@ -1,30 +1,44 @@
-module Pages.Library.Maintenance.Tasks exposing (Model, Msg, confirmed, init, isConfirm, show, update, view)
+module Pages.Library.Maintenance.Tasks exposing (Context, Model, Msg, confirmed, historyBody, init, isConfirm, show, tasksBody, update, view)
 
-{-| The recurring tasks and the history inside the "Maintenance and
-warranty" section of a Library item. A task repeats every so many days;
-"Feito ✓" records that it was done (the server then counts the next date
-from that day) and the record shows in the history. A maintenance can also
-be recorded on its own. After every change the section's data is loaded
-again, so the dates and the texts always come from the server.
+{-| The recurring tasks and the history: inside the "Maintenance and
+warranty" section of a Library item, and on the Maintenance page for the
+whole house (the same cards and forms; see `Context`). A task repeats every
+so many days; "Feito ✓" records that it was done (the server then counts
+the next date from that day) and the record shows in the history. A
+maintenance can also be recorded on its own. After every change the data is
+loaded again, so the dates and the texts always come from the server.
 -}
 
 import Api
-import Html exposing (Html, button, div, form, h4, input, label, p, span, strong, text)
-import Html.Attributes as A exposing (attribute, class, disabled, type_, value)
+import Html exposing (Html, button, div, form, h4, input, label, option, p, select, span, strong, text)
+import Html.Attributes as A exposing (attribute, class, disabled, selected, type_, value)
 import Html.Events exposing (onClick, onInput, onSubmit)
 import Html.Keyed as Keyed
 import Http
 import I18n
 import Json.Decode as D
-import Pages.Library.Maintenance.Helpers as H exposing (DoneForm, ItemView, Log, LogForm, Task, TaskForm, Template)
+import Pages.Library.Maintenance.Helpers as H exposing (DoneForm, ItemRef, Log, LogForm, Task, TaskForm, Template)
 import Ports
 import Shared exposing (Shared, testid)
+
+
+{-| Where the tasks and the history are shown. With `item`, in the section
+of that Library item: everything is the item's, and a new task gets the
+suggestions of its category. Without, on the Maintenance page: every card
+and row says whose it is, and the forms ask (an item of `items`, or the
+whole house).
+-}
+type alias Context =
+    { item : Maybe { id : String, category : String }
+    , items : List ItemRef
+    }
 
 
 type alias Model =
     { today : String -- the house's date, from the server
     , tasks : List Task
     , logs : List Log
+    , filter : String -- the page's history filter (see `H.filterLogs`)
     , templates : Maybe ( String, List Template ) -- the category they were loaded for
     , done : Maybe ( String, DoneForm ) -- the task whose "done" form is open (one at a time)
     , adding : Maybe TaskForm
@@ -41,6 +55,7 @@ init =
     { today = ""
     , tasks = []
     , logs = []
+    , filter = ""
     , templates = Nothing
     , done = Nothing
     , adding = Nothing
@@ -54,7 +69,7 @@ init =
 
 {-| What the server holds now. An open "done" form of a task that is gone is closed.
 -}
-show : ItemView -> Model -> Model
+show : { a | today : String, tasks : List Task, logs : List Log } -> Model -> Model
 show v model =
     { model
         | today = v.today
@@ -71,13 +86,15 @@ type DoneField
 
 
 type TaskField
-    = TaskTitle
+    = TaskItem
+    | TaskTitle
     | TaskEvery
     | TaskNext
 
 
 type LogField
-    = LogDate
+    = LogItem
+    | LogDate
     | LogWhat
     | LogNotes
     | LogCost
@@ -104,6 +121,7 @@ type Msg
     | AskDelete String String
     | Confirmed String
     | Deleted (Result Http.Error ())
+    | SetFilter String
 
 
 taskKey : String
@@ -135,10 +153,15 @@ nothing =
     D.succeed ()
 
 
-{-| The `Bool` asks for the section's data to be loaded again.
+{-| The `Bool` asks for the data to be loaded again.
 -}
-update : { itemId : String, category : String } -> Msg -> Model -> ( Model, Cmd Msg, Bool )
-update { itemId, category } msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
+update ctx msg model =
+    let
+        -- A new task or record is the section's item's; on the page, the whole house's until another is chosen.
+        itemId =
+            ctx.item |> Maybe.map .id |> Maybe.withDefault ""
+    in
     case msg of
         OpenDone taskId ->
             ( { model | done = Just ( taskId, { date = model.today, notes = "", cost = "" } ), doneError = Nothing }, Cmd.none, False )
@@ -188,12 +211,21 @@ update { itemId, category } msg model =
             ( { model | saving = False, doneError = Just (Api.errorMessage e) }, Cmd.none, False )
 
         OpenAdd ->
-            ( { model | adding = Just H.emptyTaskForm, taskError = Nothing }
-            , if Maybe.map Tuple.first model.templates == Just category then
-                Cmd.none
+            let
+                empty =
+                    H.emptyTaskForm
+            in
+            ( { model | adding = Just { empty | itemId = itemId }, taskError = Nothing }
+            , case ctx.item of
+                Just { category } ->
+                    if Maybe.map Tuple.first model.templates == Just category then
+                        Cmd.none
 
-              else
-                Api.getJson ("/api/maintenance/templates?category=" ++ category) H.templatesDecoder (GotTemplates category)
+                    else
+                        Api.getJson ("/api/maintenance/templates?category=" ++ category) H.templatesDecoder (GotTemplates category)
+
+                Nothing ->
+                    Cmd.none
             , False
             )
 
@@ -214,6 +246,9 @@ update { itemId, category } msg model =
                         |> Maybe.map
                             (\f ->
                                 case field of
+                                    TaskItem ->
+                                        { f | itemId = v }
+
                                     TaskTitle ->
                                         { f | title = v }
 
@@ -233,7 +268,7 @@ update { itemId, category } msg model =
             case ( model.adding, model.saving ) of
                 ( Just f, False ) ->
                     ( { model | saving = True, taskError = Nothing }
-                    , Api.sendJson "POST" "/api/maintenance/tasks" (H.encodeTask itemId f) nothing TaskSaved
+                    , Api.sendJson "POST" "/api/maintenance/tasks" (H.encodeTask f) nothing TaskSaved
                     , False
                     )
 
@@ -250,7 +285,7 @@ update { itemId, category } msg model =
             ( { model | saving = False, taskError = Just (Api.errorMessage e) }, Cmd.none, False )
 
         OpenLog ->
-            ( { model | logging = Just { date = model.today, what = "", notes = "", cost = "" }, logError = Nothing }, Cmd.none, False )
+            ( { model | logging = Just { itemId = itemId, date = model.today, what = "", notes = "", cost = "" }, logError = Nothing }, Cmd.none, False )
 
         EditLog field v ->
             ( { model
@@ -259,6 +294,9 @@ update { itemId, category } msg model =
                         |> Maybe.map
                             (\f ->
                                 case field of
+                                    LogItem ->
+                                        { f | itemId = v }
+
                                     LogDate ->
                                         { f | date = v }
 
@@ -281,7 +319,7 @@ update { itemId, category } msg model =
             case ( model.logging, model.saving ) of
                 ( Just f, False ) ->
                     ( { model | saving = True, logError = Nothing }
-                    , Api.sendJson "POST" "/api/maintenance/logs" (H.encodeLog itemId f) nothing LogSaved
+                    , Api.sendJson "POST" "/api/maintenance/logs" (H.encodeLog f) nothing LogSaved
                     , False
                     )
 
@@ -314,16 +352,23 @@ update { itemId, category } msg model =
             -- Also after an error (it may be gone already): the list then shows what the server holds.
             ( model, Cmd.none, True )
 
+        SetFilter v ->
+            ( { model | filter = v }, Cmd.none, False )
+
 
 
 -- VIEW
 
 
-{-| The two sub-blocks that go below the purchase form: tasks and history.
+{-| The two sub-blocks that go below the purchase form of an item: tasks and history.
 -}
-view : Shared -> Model -> List (Html Msg)
-view shared model =
-    [ viewTasks shared model, viewHistory shared model ]
+view : Shared -> Context -> Model -> List (Html Msg)
+view shared ctx model =
+    let
+        block title body =
+            div [ class "maint-block" ] (h4 [] [ text (Shared.t shared title) ] :: body)
+    in
+    [ block "maintenance.tasks.title" (tasksBody shared ctx model), block "maintenance.history.title" (historyBody shared ctx model) ]
 
 
 {-| A labelled input of the small forms (the same look as the purchase form).
@@ -348,6 +393,44 @@ actions shared saving a =
         ]
 
 
+{-| The value of a select's "none of them" option. Written as an attribute:
+an empty `value` property is not written on a new option, whose value would
+then be its text.
+-}
+noValue : Html.Attribute msg
+noValue =
+    attribute "value" ""
+
+
+{-| The select of the page's forms: whose the new task or record is.
+-}
+itemSelect : Shared -> Context -> String -> (String -> Msg) -> String -> Html Msg
+itemSelect shared ctx id toMsg chosen =
+    let
+        t =
+            Shared.t shared
+    in
+    label []
+        [ text (t "maintenance.page.item")
+        , select [ class "dm-input", onInput toMsg, testid id ]
+            (option [ noValue, selected (chosen == "") ] [ text (t "maintenance.page.house") ]
+                :: List.map (\i -> option [ value i.id, selected (chosen == i.id) ] [ text i.name ]) ctx.items
+            )
+        ]
+
+
+{-| On the page, whose a card or a row is, before its title.
+-}
+owner : Shared -> Context -> Maybe String -> List (Html Msg)
+owner shared ctx itemName =
+    case ctx.item of
+        Just _ ->
+            []
+
+        Nothing ->
+            [ span [ class "maint-owner" ] [ text (H.ownerName (Shared.t shared) itemName) ] ]
+
+
 failure : String -> Maybe String -> List (Html Msg)
 failure id error =
     case error of
@@ -358,32 +441,38 @@ failure id error =
             []
 
 
-viewTasks : Shared -> Model -> Html Msg
-viewTasks shared model =
+{-| The tasks: the cards (or that there are none), then the button that opens the "add" form, or that form.
+-}
+tasksBody : Shared -> Context -> Model -> List (Html Msg)
+tasksBody shared ctx model =
     let
         t =
             Shared.t shared
+
+        ( emptyId, emptyKey ) =
+            case ctx.item of
+                Just _ ->
+                    ( "maint-tasks-empty", "maintenance.tasks.empty" )
+
+                Nothing ->
+                    ( "maint-page-tasks-empty", "maintenance.page.tasksEmpty" )
     in
-    div [ class "maint-block" ]
-        ([ h4 [] [ text (t "maintenance.tasks.title") ]
-         , if List.isEmpty model.tasks then
-            p [ class "lib-muted", testid "maint-tasks-empty" ] [ text (t "maintenance.tasks.empty") ]
+    [ if List.isEmpty model.tasks then
+        p [ class "lib-muted", testid emptyId ] [ text (t emptyKey) ]
 
-           else
-            Keyed.node "div" [ class "maint-tasks" ] (List.map (\task -> ( task.id, viewTask shared model task )) model.tasks)
-         ]
-            ++ (case model.adding of
-                    Just f ->
-                        [ viewAdd shared model f ]
+      else
+        Keyed.node "div" [ class "maint-tasks" ] (List.map (\task -> ( task.id, viewTask shared ctx model task )) model.tasks)
+    , case model.adding of
+        Just f ->
+            viewAdd shared ctx model f
 
-                    Nothing ->
-                        [ button [ type_ "button", class "dm-btn maint-add", onClick OpenAdd, testid "maint-task-add" ] [ text (t "maintenance.tasks.add") ] ]
-               )
-        )
+        Nothing ->
+            button [ type_ "button", class "dm-btn maint-add", onClick OpenAdd, testid "maint-task-add" ] [ text (t "maintenance.tasks.add") ]
+    ]
 
 
-viewTask : Shared -> Model -> Task -> Html Msg
-viewTask shared model task =
+viewTask : Shared -> Context -> Model -> Task -> Html Msg
+viewTask shared ctx model task =
     let
         t =
             Shared.t shared
@@ -402,12 +491,14 @@ viewTask shared model task =
         , testid ("maint-task-" ++ task.id)
         ]
         ([ div [ class "maint-task-main" ]
-            [ strong [] [ text task.title ]
-            , div [ class "maint-task-meta" ]
-                [ span [ class ("lib-pill " ++ H.duePillClass task.status), testid ("maint-task-due-" ++ task.id), attribute "data-status" task.status ] [ text (H.dueText tv task.dueInDays) ]
-                , span [ class "lib-muted" ] [ text (H.everyText tv task.everyDays) ]
-                ]
-            ]
+            (owner shared ctx task.itemName
+                ++ [ strong [] [ text task.title ]
+                   , div [ class "maint-task-meta" ]
+                        [ span [ class ("lib-pill " ++ H.duePillClass task.status), testid ("maint-task-due-" ++ task.id), attribute "data-status" task.status ] [ text (H.dueText tv task.dueInDays) ]
+                        , span [ class "lib-muted" ] [ text (H.everyText tv task.everyDays) ]
+                        ]
+                   ]
+            )
          , div [ class "maint-task-actions" ]
             [ button [ type_ "button", class "dm-btn dm-btn-sm dm-btn-primary", onClick (OpenDone task.id), testid ("maint-task-done-" ++ task.id) ] [ text (t "maintenance.tasks.done") ]
             , button
@@ -449,8 +540,8 @@ viewDone shared model f =
         )
 
 
-viewAdd : Shared -> Model -> TaskForm -> Html Msg
-viewAdd shared model f =
+viewAdd : Shared -> Context -> Model -> TaskForm -> Html Msg
+viewAdd shared ctx model f =
     let
         t =
             Shared.t shared
@@ -462,17 +553,26 @@ viewAdd shared model f =
             button [ type_ "button", class "lib-chip", onClick (PickTemplate portuguese template), testid ("maint-template-" ++ template.id) ]
                 [ text (H.templateTitle portuguese template) ]
 
+        -- Suggestions are by the item's category: the page, where the item is still to be chosen, has none.
         suggestions =
-            case Maybe.map Tuple.second model.templates |> Maybe.withDefault [] of
-                [] ->
-                    []
-
-                templates ->
+            case ( ctx.item, Maybe.map Tuple.second model.templates |> Maybe.withDefault [] ) of
+                ( Just _, first :: rest ) ->
                     [ div [ class "maint-suggestions maint-form-wide" ]
                         [ span [ class "lib-muted" ] [ text (t "maintenance.tasks.suggestions") ]
-                        , div [ class "lib-chips" ] (List.map chip templates)
+                        , div [ class "lib-chips" ] (List.map chip (first :: rest))
                         ]
                     ]
+
+                _ ->
+                    []
+
+        whose =
+            case ctx.item of
+                Just _ ->
+                    []
+
+                Nothing ->
+                    [ ( "item", itemSelect shared ctx "maint-task-item" (EditTask TaskItem) f.itemId ) ]
     in
     -- Keyed: the suggestions arrive after the form is shown, and the fields below must stay the same inputs.
     Keyed.node "form"
@@ -485,7 +585,9 @@ viewAdd shared model f =
                     , input [ type_ "text", testid "maint-task-title", class "dm-input", value f.title, onInput (EditTask TaskTitle) ] []
                     ]
                  )
-               , ( "every", labelled (t "maintenance.tasks.field.every") (EditTask TaskEvery) f.every [ type_ "number", A.step "1", A.min "1", testid "maint-task-every" ] )
+               ]
+            ++ whose
+            ++ [ ( "every", labelled (t "maintenance.tasks.field.every") (EditTask TaskEvery) f.every [ type_ "number", A.step "1", A.min "1", testid "maint-task-every" ] )
                , ( "next", labelled (t "maintenance.tasks.field.next") (EditTask TaskNext) f.next [ type_ "date", testid "maint-task-next" ] )
                , ( "actions", actions shared model.saving { save = "maintenance.tasks.save", saveId = "maint-task-save", cancel = CancelAdd, cancelId = "maint-task-cancel" } )
                ]
@@ -493,32 +595,47 @@ viewAdd shared model f =
         )
 
 
-viewHistory : Shared -> Model -> Html Msg
-viewHistory shared model =
+{-| The history: on the page the filter first; then the rows (or that there
+are none), then the button that opens the "record" form, or that form.
+-}
+historyBody : Shared -> Context -> Model -> List (Html Msg)
+historyBody shared ctx model =
     let
         t =
             Shared.t shared
+
+        ( filter, logs ) =
+            case ctx.item of
+                Just _ ->
+                    ( [], model.logs )
+
+                Nothing ->
+                    ( [ select [ class "dm-input maint-filter", onInput SetFilter, attribute "aria-label" (t "maintenance.page.item"), testid "maint-history-filter" ]
+                            (option [ noValue, selected (model.filter == "") ] [ text (t "maintenance.page.allItems") ]
+                                :: option [ value "house", selected (model.filter == "house") ] [ text (t "maintenance.page.house") ]
+                                :: List.map (\i -> option [ value i.id, selected (model.filter == i.id) ] [ text i.name ]) ctx.items
+                            )
+                      ]
+                    , H.filterLogs model.filter model.logs
+                    )
     in
-    div [ class "maint-block" ]
-        ([ h4 [] [ text (t "maintenance.history.title") ]
-         , if List.isEmpty model.logs then
-            p [ class "lib-muted", testid "maint-history-empty" ] [ text (t "maintenance.history.empty") ]
+    filter
+        ++ [ if List.isEmpty logs then
+                p [ class "lib-muted", testid "maint-history-empty" ] [ text (t "maintenance.history.empty") ]
 
-           else
-            Keyed.node "div" [ class "maint-logs" ] (List.map (\entry -> ( entry.id, viewLog shared entry )) model.logs)
-         ]
-            ++ (case model.logging of
-                    Just f ->
-                        [ viewLogForm shared model f ]
+             else
+                Keyed.node "div" [ class "maint-logs" ] (List.map (\entry -> ( entry.id, viewLog shared ctx entry )) logs)
+           , case model.logging of
+                Just f ->
+                    viewLogForm shared ctx model f
 
-                    Nothing ->
-                        [ button [ type_ "button", class "dm-btn maint-add", onClick OpenLog, testid "maint-log-add" ] [ text (t "maintenance.history.add") ] ]
-               )
-        )
+                Nothing ->
+                    button [ type_ "button", class "dm-btn maint-add", onClick OpenLog, testid "maint-log-add" ] [ text (t "maintenance.history.add") ]
+           ]
 
 
-viewLog : Shared -> Log -> Html Msg
-viewLog shared log =
+viewLog : Shared -> Context -> Log -> Html Msg
+viewLog shared ctx log =
     let
         t =
             Shared.t shared
@@ -526,7 +643,8 @@ viewLog shared log =
     div [ class "maint-log", testid ("maint-log-" ++ log.id) ]
         ([ span [ class "maint-log-date" ] [ text (H.dayMonthYear log.doneAt) ]
          , div [ class "maint-log-main" ]
-            (strong [] [ text log.what ]
+            (owner shared ctx log.itemName
+                ++ strong [] [ text log.what ]
                 :: (if String.isEmpty log.notes then
                         []
 
@@ -553,18 +671,27 @@ viewLog shared log =
         )
 
 
-viewLogForm : Shared -> Model -> LogForm -> Html Msg
-viewLogForm shared model f =
+viewLogForm : Shared -> Context -> Model -> LogForm -> Html Msg
+viewLogForm shared ctx model f =
     let
         t =
             Shared.t shared
+
+        whose =
+            case ctx.item of
+                Just _ ->
+                    []
+
+                Nothing ->
+                    [ itemSelect shared ctx "maint-log-item" (EditLog LogItem) f.itemId ]
     in
     form [ class "maint-form maint-inline-form", onSubmit SubmitLog, testid "maint-log-form" ]
-        ([ dayField (t "maintenance.history.add") model.today (EditLog LogDate) f.date "maint-log-date"
-         , labelled (t "maintenance.history.field.what") (EditLog LogWhat) f.what [ type_ "text", testid "maint-log-what" ]
-         , labelled (t "maintenance.done.notes") (EditLog LogNotes) f.notes [ type_ "text", testid "maint-log-notes" ]
-         , labelled (t "maintenance.done.cost") (EditLog LogCost) f.cost [ type_ "number", A.step "0.01", A.min "0", testid "maint-log-cost" ]
-         , actions shared model.saving { save = "maintenance.done.save", saveId = "maint-log-save", cancel = CancelLog, cancelId = "maint-log-cancel" }
-         ]
+        (whose
+            ++ [ dayField (t "maintenance.history.add") model.today (EditLog LogDate) f.date "maint-log-date"
+               , labelled (t "maintenance.history.field.what") (EditLog LogWhat) f.what [ type_ "text", testid "maint-log-what" ]
+               , labelled (t "maintenance.done.notes") (EditLog LogNotes) f.notes [ type_ "text", testid "maint-log-notes" ]
+               , labelled (t "maintenance.done.cost") (EditLog LogCost) f.cost [ type_ "number", A.step "0.01", A.min "0", testid "maint-log-cost" ]
+               , actions shared model.saving { save = "maintenance.done.save", saveId = "maint-log-save", cancel = CancelLog, cancelId = "maint-log-cancel" }
+               ]
             ++ failure "maint-log-error" model.logError
         )

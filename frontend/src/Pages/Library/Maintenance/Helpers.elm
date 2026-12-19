@@ -4,14 +4,17 @@ module Pages.Library.Maintenance.Helpers exposing
     , Field(..)
     , Form
     , Found
+    , ItemRef
     , ItemView
     , Log
     , LogForm
+    , Overview
     , Ownership
     , Task
     , TaskForm
     , Template
     , Warranty
+    , WarrantyRow
     , applyCatalog
     , applyReceipt
     , applyTemplate
@@ -28,22 +31,28 @@ module Pages.Library.Maintenance.Helpers exposing
     , encodeTask
     , everyText
     , encodeForm
+    , filterLogs
     , formOf
     , foundDecoder
     , itemViewDecoder
     , monthYear
+    , overdueLabel
+    , overviewDecoder
+    , ownerName
     , pillClass
     , pillText
     , reais
     , setField
     , templateTitle
     , templatesDecoder
+    , warrantiesLabel
     )
 
 {-| Pure helpers of the "Maintenance and warranty" section of a Library item
 (unit-tested): the shapes of /api/maintenance, the purchase form, the
-warranty texts, the models of the planner's catalog, and the texts and
-bodies of the recurring tasks and of the history.
+warranty texts, the models of the planner's catalog, the texts and bodies
+of the recurring tasks and of the history, and what the Maintenance page
+shows of the whole house.
 -}
 
 import Json.Decode as D
@@ -71,11 +80,15 @@ type alias Warranty =
     { until : Maybe String, daysLeft : Maybe Int, status : String }
 
 
-{-| A recurring task of the item. `dueInDays` (negative = overdue) and
-`status` ("overdue" | "today" | "upcoming") are worked out by the server.
+{-| A recurring task of an item, or of the whole house (`itemId` is then
+`Nothing`). `dueInDays` (negative = overdue) and `status` ("overdue" |
+"today" | "upcoming") are worked out by the server. `itemName` only comes
+with the whole house's list.
 -}
 type alias Task =
     { id : String
+    , itemId : Maybe String
+    , itemName : Maybe String
     , title : String
     , everyDays : Int
     , nextDueAt : String
@@ -85,10 +98,11 @@ type alias Task =
     }
 
 
-{-| One maintenance that happened: from a task, or on its own.
+{-| One maintenance that happened: from a task, or on its own; on an item,
+or on the whole house (`itemId` is then `Nothing`).
 -}
 type alias Log =
-    { id : String, doneAt : String, what : String, notes : String, cost : Maybe Float }
+    { id : String, itemId : Maybe String, itemName : Maybe String, doneAt : String, what : String, notes : String, cost : Maybe Float }
 
 
 {-| A suggested task for a Library category.
@@ -179,20 +193,24 @@ itemViewDecoder =
 
 taskDecoder : D.Decoder Task
 taskDecoder =
-    D.map7 Task
-        (D.field "id" D.string)
-        (D.field "title" D.string)
-        (D.field "everyDays" D.int)
-        (D.field "nextDueAt" D.string)
-        (D.map (Maybe.withDefault True) (nullable "active" D.bool))
-        (D.field "dueInDays" D.int)
-        (D.field "status" D.string)
+    D.succeed Task
+        |> andMap (D.field "id" D.string)
+        |> andMap (nullable "itemId" D.string)
+        |> andMap (nullable "itemName" D.string)
+        |> andMap (D.field "title" D.string)
+        |> andMap (D.field "everyDays" D.int)
+        |> andMap (D.field "nextDueAt" D.string)
+        |> andMap (D.map (Maybe.withDefault True) (nullable "active" D.bool))
+        |> andMap (D.field "dueInDays" D.int)
+        |> andMap (D.field "status" D.string)
 
 
 logDecoder : D.Decoder Log
 logDecoder =
-    D.map5 Log
+    D.map7 Log
         (D.field "id" D.string)
+        (nullable "itemId" D.string)
+        (nullable "itemName" D.string)
         (D.field "doneAt" D.string)
         (D.field "what" D.string)
         (D.map (Maybe.withDefault "") (nullable "notes" D.string))
@@ -552,15 +570,18 @@ templateTitle portuguese template =
         template.titleEn
 
 
-{-| The "add task" form as typed. `templateId` has no input: it is the suggestion that was pressed.
+{-| The "add task" form as typed. `templateId` has no input: it is the
+suggestion that was pressed. `itemId` is the item the task is for: the
+section's own item, or the one chosen on the Maintenance page ("" is the
+whole house).
 -}
 type alias TaskForm =
-    { title : String, every : String, next : String, templateId : Maybe String }
+    { itemId : String, title : String, every : String, next : String, templateId : Maybe String }
 
 
 emptyTaskForm : TaskForm
 emptyTaskForm =
-    { title = "", every = "", next = "", templateId = Nothing }
+    { itemId = "", title = "", every = "", next = "", templateId = Nothing }
 
 
 {-| A suggestion was pressed: it fills the title and the days, and is
@@ -577,10 +598,10 @@ type alias DoneForm =
     { date : String, notes : String, cost : String }
 
 
-{-| The form of a maintenance recorded on its own.
+{-| The form of a maintenance recorded on its own; `itemId` as in `TaskForm`.
 -}
 type alias LogForm =
-    { date : String, what : String, notes : String, cost : String }
+    { itemId : String, date : String, what : String, notes : String, cost : String }
 
 
 textOrNull : String -> E.Value
@@ -614,13 +635,14 @@ wholeNumber s =
             Maybe.map E.float (String.toFloat s)
 
 
-{-| The body of POST /api/maintenance/tasks for the item. An empty next
-date is null: the server then counts the days from today.
+{-| The body of POST /api/maintenance/tasks. No item is null: a task of
+the whole house. An empty next date is null: the server then counts the
+days from today.
 -}
-encodeTask : String -> TaskForm -> E.Value
-encodeTask itemId f =
+encodeTask : TaskForm -> E.Value
+encodeTask f =
     E.object
-        [ ( "itemId", E.string itemId )
+        [ ( "itemId", textOrNull f.itemId )
         , ( "title", E.string f.title )
         , ( "everyDays", numberOrNull wholeNumber f.every )
         , ( "nextDueAt", textOrNull f.next )
@@ -639,14 +661,126 @@ encodeDone f =
         ]
 
 
-{-| The body of POST /api/maintenance/logs for the item.
+{-| The body of POST /api/maintenance/logs. No item is null: the whole house.
 -}
-encodeLog : String -> LogForm -> E.Value
-encodeLog itemId f =
+encodeLog : LogForm -> E.Value
+encodeLog f =
     E.object
-        [ ( "itemId", E.string itemId )
+        [ ( "itemId", textOrNull f.itemId )
         , ( "doneAt", textOrNull f.date )
         , ( "what", E.string f.what )
         , ( "notes", E.string f.notes )
         , ( "cost", numberOrNull (String.toFloat >> Maybe.map E.float) f.cost )
         ]
+
+
+
+-- THE MAINTENANCE PAGE
+
+
+{-| A Library item to choose in a select.
+-}
+type alias ItemRef =
+    { id : String, name : String }
+
+
+{-| The warranty of one item, in the page's list. `pct` is the share of it
+still left (0–100); `Nothing` when the purchase date is not known.
+-}
+type alias WarrantyRow =
+    { itemId : String, itemName : String, until : String, daysLeft : Int, status : String, source : String, pct : Maybe Int }
+
+
+{-| The answer of GET /api/maintenance/overview: the whole house. The tasks
+are the overdue ones and those due in the next 30 days.
+-}
+type alias Overview =
+    { today : String
+    , overdue : Int
+    , next30 : Int
+    , warrantiesEnding : Int
+    , tasks : List Task
+    , warranties : List WarrantyRow
+    , logs : List Log
+    , items : List ItemRef
+    }
+
+
+overviewDecoder : D.Decoder Overview
+overviewDecoder =
+    let
+        count key =
+            D.oneOf [ D.at [ "counts", key ] D.int, D.succeed 0 ]
+
+        list key dec =
+            D.map (Maybe.withDefault []) (nullable key (D.list dec))
+    in
+    D.map8 Overview
+        (D.map (Maybe.withDefault "") (nullable "today" D.string))
+        (count "overdue")
+        (count "next30")
+        (count "warrantiesEnding")
+        (list "tasks" taskDecoder)
+        (list "warranties"
+            (D.map7 WarrantyRow
+                (D.field "itemId" D.string)
+                (D.field "itemName" D.string)
+                (D.field "until" D.string)
+                (D.field "daysLeft" D.int)
+                (D.field "status" D.string)
+                (D.map (Maybe.withDefault "typed") (nullable "source" D.string))
+                (nullable "pct" D.int)
+            )
+        )
+        (list "logs" logDecoder)
+        (list "items" (D.map2 ItemRef (D.field "id" D.string) (D.field "name" D.string)))
+
+
+{-| The words beside the number of overdue tasks: singular for exactly one. Takes the translator.
+-}
+overdueLabel : (String -> String) -> Int -> String
+overdueLabel t n =
+    if n == 1 then
+        t "maintenance.page.overdue1"
+
+    else
+        t "maintenance.page.overdue"
+
+
+{-| The words beside the number of warranties that end within 90 days.
+-}
+warrantiesLabel : (String -> String) -> Int -> String
+warrantiesLabel t n =
+    if n == 1 then
+        t "maintenance.page.warrantiesEnding1"
+
+    else
+        t "maintenance.page.warrantiesEnding"
+
+
+{-| Whose a task or a record is: the item's name, or "Whole house".
+-}
+ownerName : (String -> String) -> Maybe String -> String
+ownerName t itemName =
+    case itemName of
+        Just name ->
+            name
+
+        Nothing ->
+            t "maintenance.page.house"
+
+
+{-| The history of the page under its filter: "" is everything, "house" the
+records of the whole house, anything else the id of an item.
+-}
+filterLogs : String -> List Log -> List Log
+filterLogs filter logs =
+    case filter of
+        "" ->
+            logs
+
+        "house" ->
+            List.filter (\log -> log.itemId == Nothing) logs
+
+        itemId ->
+            List.filter (\log -> log.itemId == Just itemId) logs

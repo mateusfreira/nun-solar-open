@@ -32,10 +32,15 @@ pub fn next_due(done: NaiveDate, every_days: i64) -> NaiveDate {
     done.checked_add_signed(Duration::days(every_days)).unwrap_or(done)
 }
 
-/// A task as the API gives it: with the days left until its next date, seen
-/// from `today` (negative = overdue), and the status that follows.
+/// The days left until the next date of a task, seen from `today` (negative = overdue).
+pub fn due_in_days(task: &Task, today: NaiveDate) -> i64 {
+    parse_date(&task.next_due_at).map_or(0, |due| (due - today).num_days())
+}
+
+/// A task as the API gives it: with the days left until its next date and
+/// the status that follows.
 pub fn task_view(task: &Task, today: NaiveDate) -> Value {
-    let due_in_days = parse_date(&task.next_due_at).map_or(0, |due| (due - today).num_days());
+    let due_in_days = due_in_days(task, today);
     let status = match due_in_days {
         d if d < 0 => "overdue",
         0 => "today",
@@ -286,7 +291,7 @@ pub async fn delete_log(Extension(app): Ext, Path(id): Path<String>) -> Res {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{answer, d, new_app, new_item, serve};
+    use super::super::tests::{answer, d, day, ids, new_item, start as start_app, Api};
     use super::*;
 
     const TODAY: &str = "2026-03-10";
@@ -577,55 +582,10 @@ mod tests {
 
     // ── over HTTP, on a real instance with an in-memory database ──
 
-    struct Api {
-        http: reqwest::Client,
-        url: String,
-    }
-
-    impl Api {
-        async fn send(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
-            let request = self.http.request(method.parse().unwrap(), format!("{}{path}", self.url));
-            let response = match body {
-                Some(body) => request.json(&body).send().await.unwrap(),
-                None => request.send().await.unwrap(),
-            };
-            let status = response.status().as_u16();
-            if status == 204 {
-                return (status, Value::Null);
-            }
-            (status, response.json().await.unwrap())
-        }
-        async fn get(&self, path: &str) -> (u16, Value) {
-            self.send("GET", path, None).await
-        }
-        async fn post(&self, path: &str, body: Value) -> (u16, Value) {
-            self.send("POST", path, Some(body)).await
-        }
-        async fn put(&self, path: &str, body: Value) -> (u16, Value) {
-            self.send("PUT", path, Some(body)).await
-        }
-        async fn delete(&self, path: &str) -> (u16, Value) {
-            self.send("DELETE", path, None).await
-        }
-        async fn item(&self, id: &str) -> Value {
-            self.get(&format!("/api/maintenance/items/{id}")).await.1
-        }
-    }
-
-    /// A running instance, its API and the house's today.
+    /// A running instance's API and the house's today.
     async fn start() -> (Api, NaiveDate) {
-        let app = new_app();
-        let today = today(&app);
-        let url = serve(app).await;
-        (Api { http: reqwest::Client::new(), url }, today)
-    }
-
-    fn day(date: NaiveDate, plus: i64) -> String {
-        format_date(date + Duration::days(plus))
-    }
-
-    fn ids(list: &Value) -> Vec<&str> {
-        list.as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect()
+        let (_, api, today) = start_app().await;
+        (api, today)
     }
 
     #[tokio::test]

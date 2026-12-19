@@ -3,12 +3,14 @@
 //! bought and until when its warranty lasts. The purchase data can be typed,
 //! or read from a receipt / warranty photo by a model (local first, see
 //! `receipt`). Each item also has its recurring tasks and the history of what
-//! was done (see `tasks`). Nothing here turns a device on or off.
+//! was done (see `tasks`), and the Maintenance page shows the whole house at
+//! once (see `overview`). Nothing here turns a device on or off.
 //!
 //! Dates are `YYYY-MM-DD` strings: the house's local day, no time. "Today" is
 //! the current date in the house timezone, and the date math takes it as a
 //! parameter.
 
+mod overview;
 mod receipt;
 mod repo;
 mod tasks;
@@ -79,6 +81,7 @@ type Res = Result<Response, Response>;
 
 pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new()
+        .route("/api/maintenance/overview", get(overview::get_overview))
         .route("/api/maintenance/items/{id}", get(get_item))
         .route("/api/maintenance/items/{id}/ownership", put(put_ownership))
         .route("/api/maintenance/items/{id}/receipt", post(read_receipt).layer(DefaultBodyLimit::max(receipt::MAX_BYTES + 1024)))
@@ -118,9 +121,9 @@ pub fn add_months(date: NaiveDate, months: u32) -> NaiveDate {
     date.checked_add_months(Months::new(months)).unwrap_or(date)
 }
 
-/// `{until, daysLeft, status}` of a warranty that ends on `until`, seen from `today`.
-pub fn warranty(until: Option<&str>, today: NaiveDate) -> Value {
-    let Some(end) = until.and_then(parse_date) else { return json!({"until": null, "daysLeft": null, "status": "none"}) };
+/// The days left of a warranty that ends on `end`, seen from `today`
+/// (negative = ended), and the status that follows.
+pub fn warranty_state(end: NaiveDate, today: NaiveDate) -> (i64, &'static str) {
     let days_left = (end - today).num_days();
     let status = if days_left < 0 {
         "expired"
@@ -129,6 +132,13 @@ pub fn warranty(until: Option<&str>, today: NaiveDate) -> Value {
     } else {
         "active"
     };
+    (days_left, status)
+}
+
+/// `{until, daysLeft, status}` of a warranty that ends on `until`, seen from `today`.
+pub fn warranty(until: Option<&str>, today: NaiveDate) -> Value {
+    let Some(end) = until.and_then(parse_date) else { return json!({"until": null, "daysLeft": null, "status": "none"}) };
+    let (days_left, status) = warranty_state(end, today);
     json!({"until": format_date(end), "daysLeft": days_left, "status": status})
 }
 
@@ -442,6 +452,58 @@ mod tests {
 
     pub(super) async fn answer(r: reqwest::Response) -> (u16, Value) {
         (r.status().as_u16(), r.json().await.unwrap())
+    }
+
+    /// The API of a running instance, as the tests of the child modules call it.
+    pub(super) struct Api {
+        pub http: reqwest::Client,
+        pub url: String,
+    }
+
+    impl Api {
+        pub async fn send(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+            let request = self.http.request(method.parse().unwrap(), format!("{}{path}", self.url));
+            let response = match body {
+                Some(body) => request.json(&body).send().await.unwrap(),
+                None => request.send().await.unwrap(),
+            };
+            let status = response.status().as_u16();
+            if status == 204 {
+                return (status, Value::Null);
+            }
+            (status, response.json().await.unwrap())
+        }
+        pub async fn get(&self, path: &str) -> (u16, Value) {
+            self.send("GET", path, None).await
+        }
+        pub async fn post(&self, path: &str, body: Value) -> (u16, Value) {
+            self.send("POST", path, Some(body)).await
+        }
+        pub async fn put(&self, path: &str, body: Value) -> (u16, Value) {
+            self.send("PUT", path, Some(body)).await
+        }
+        pub async fn delete(&self, path: &str) -> (u16, Value) {
+            self.send("DELETE", path, None).await
+        }
+        pub async fn item(&self, id: &str) -> Value {
+            self.get(&format!("/api/maintenance/items/{id}")).await.1
+        }
+    }
+
+    /// A running instance (also returned, to reach its database), its API and the house's today.
+    pub(super) async fn start() -> (Arc<App>, Api, NaiveDate) {
+        let app = new_app();
+        let today = today(&app);
+        let url = serve(app.clone()).await;
+        (app, Api { http: reqwest::Client::new(), url }, today)
+    }
+
+    pub(super) fn day(date: NaiveDate, plus: i64) -> String {
+        format_date(date + chrono::Duration::days(plus))
+    }
+
+    pub(super) fn ids(list: &Value) -> Vec<&str> {
+        list.as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect()
     }
 
     fn fake_model(app: &App, reply: &'static str) -> Arc<Mutex<Vec<&'static str>>> {

@@ -86,6 +86,13 @@ pub fn get_ownership(c: &Connection, item_id: &str) -> Result<Option<Ownership>>
     Ok(c.query_row("SELECT * FROM maint_ownership WHERE item_id = ?", [item_id], row_ownership).optional()?)
 }
 
+/// Every item's purchase row that has a warranty end date, with the item id.
+pub fn warranties(c: &Connection) -> Result<Vec<(String, Ownership)>> {
+    let mut st = c.prepare("SELECT * FROM maint_ownership WHERE warranty_until IS NOT NULL")?;
+    let rows = st.query_map([], |r| Ok((r.get("item_id")?, row_ownership(r)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
 /// Full replace: `o.updated_at` is ignored, the row gets the current time.
 pub fn put_ownership(c: &Connection, item_id: &str, o: &Ownership) -> Result<Ownership> {
     c.execute(
@@ -167,6 +174,13 @@ pub fn item_tasks(c: &Connection, item_id: &str) -> Result<Vec<Task>> {
     Ok(rows)
 }
 
+/// Every task of the house, of an item or not, active or not, in the same order.
+pub fn all_tasks(c: &Connection) -> Result<Vec<Task>> {
+    let mut st = c.prepare("SELECT * FROM maint_tasks ORDER BY next_due_at ASC, title ASC, created_at ASC, rowid ASC")?;
+    let rows = st.query_map([], row_task)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
 pub fn insert_task(c: &Connection, t: &Task) -> Result<()> {
     c.execute(
         "INSERT INTO maint_tasks (id, item_id, title, every_days, last_done_at, next_due_at, template_id, notes, active, created_at)
@@ -211,6 +225,13 @@ pub fn get_log(c: &Connection, id: &str) -> Result<Option<Log>> {
 pub fn item_logs(c: &Connection, item_id: &str) -> Result<Vec<Log>> {
     let mut st = c.prepare("SELECT * FROM maint_logs WHERE item_id = ? ORDER BY done_at DESC, created_at DESC, rowid DESC")?;
     let rows = st.query_map([item_id], row_log)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// The latest `limit` logs of the whole house, of an item or not, in the same order.
+pub fn latest_logs(c: &Connection, limit: i64) -> Result<Vec<Log>> {
+    let mut st = c.prepare("SELECT * FROM maint_logs ORDER BY done_at DESC, created_at DESC, rowid DESC LIMIT ?")?;
+    let rows = st.query_map([limit], row_log)?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
 

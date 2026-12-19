@@ -1,4 +1,4 @@
-module Pages.Library.Maintenance exposing (Model, Msg, confirmed, fromJs, init, isConfirm, isMessage, load, update, view)
+module Pages.Library.Maintenance exposing (Model, Msg, confirmed, fromJs, init, isConfirm, isMessage, load, update, view, warrantyLine)
 
 {-| "Maintenance and warranty" section of a Library item: when and where it
 was bought, and until when the warranty lasts. The fields can be typed, or
@@ -219,7 +219,7 @@ update { itemId, category, storageOk } msg model =
         TasksMsg m ->
             let
                 ( tasks, cmd, changed ) =
-                    Tasks.update { itemId = itemId, category = category } m model.tasks
+                    Tasks.update (tasksContext itemId category) m model.tasks
             in
             ( { model | tasks = tasks }
             , Cmd.batch
@@ -245,6 +245,13 @@ update { itemId, category, storageOk } msg model =
             ( model, Cmd.none, False )
 
 
+{-| The tasks and the history below are the item's own.
+-}
+tasksContext : String -> String -> Tasks.Context
+tasksContext itemId category =
+    { item = Just { id = itemId, category = category }, items = [] }
+
+
 view : Shared -> { a | id : String, category : String } -> Model -> Html Msg
 view shared item model =
     let
@@ -255,7 +262,7 @@ view shared item model =
         (h3 [] [ text (t "maintenance.section.title") ]
             :: (if model.loaded then
                     [ viewWarranty shared item.id model, viewReceipt shared (H.catalogModels item.category) model, viewForm shared model ]
-                        ++ List.map (Html.map TasksMsg) (Tasks.view shared model.tasks)
+                        ++ List.map (Html.map TasksMsg) (Tasks.view shared (tasksContext item.id item.category) model.tasks)
 
                 else
                     case model.error of
@@ -274,9 +281,6 @@ viewWarranty shared itemId model =
         t =
             Shared.t shared
 
-        tv =
-            Shared.tv shared
-
         w =
             model.warranty
     in
@@ -286,17 +290,33 @@ viewWarranty shared itemId model =
                 [ strong [ testid ("maint-warranty-" ++ itemId) ] [ text (t "maintenance.warranty.none") ] ]
 
             Just until ->
-                [ strong [ testid ("maint-warranty-" ++ itemId) ] [ text (tv "maintenance.warranty.until" [ ( "date", H.monthYear until ) ]) ]
-                , case w.daysLeft of
-                    Just days ->
-                        span [ class ("lib-pill " ++ H.pillClass w.status), testid "maint-warranty-status", attribute "data-status" w.status ] [ text (H.pillText tv days) ]
-
-                    Nothing ->
-                        text ""
-                , span [ class "lib-muted", testid "maint-warranty-source" ]
-                    [ text (tv "maintenance.warranty.sourceLabel" [ ( "source", t ("maintenance.warranty.source." ++ model.source) ) ]) ]
-                ]
+                warrantyLine shared [ testid ("maint-warranty-" ++ itemId) ] { until = until, daysLeft = w.daysLeft, status = w.status, source = model.source }
         )
+
+
+{-| "Warranty until 03/2027", the status pill and where the end date came
+from: the same in the section and in the Maintenance page's list. `attrs` go
+on the date text.
+-}
+warrantyLine : Shared -> List (Html.Attribute msg) -> { until : String, daysLeft : Maybe Int, status : String, source : String } -> List (Html msg)
+warrantyLine shared attrs w =
+    let
+        t =
+            Shared.t shared
+
+        tv =
+            Shared.tv shared
+    in
+    [ strong attrs [ text (tv "maintenance.warranty.until" [ ( "date", H.monthYear w.until ) ]) ]
+    , case w.daysLeft of
+        Just days ->
+            span [ class ("lib-pill " ++ H.pillClass w.status), testid "maint-warranty-status", attribute "data-status" w.status ] [ text (H.pillText tv days) ]
+
+        Nothing ->
+            text ""
+    , span [ class "lib-muted", testid "maint-warranty-source" ]
+        [ text (tv "maintenance.warranty.sourceLabel" [ ( "source", t ("maintenance.warranty.source." ++ w.source) ) ]) ]
+    ]
 
 
 {-| The two ways to fill the form without typing: read a receipt, or choose

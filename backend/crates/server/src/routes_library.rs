@@ -136,6 +136,11 @@ pub(crate) fn find_item(app: &App, id: &str) -> Result<Option<Item>, Response> {
     db(app, |c| repo::get_item(c, id))
 }
 
+/// Every Library item, for the same modules.
+pub(crate) fn all_items(app: &App) -> Result<Vec<Item>, Response> {
+    db(app, repo::list_items)
+}
+
 async fn list_items(Extension(app): Ext) -> Res {
     let items = db(&app, repo::list_items)?;
     Ok(ok(items.iter().map(|i| with_device(&app, i)).collect::<Vec<_>>()))

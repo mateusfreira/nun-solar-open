@@ -1,5 +1,5 @@
-/* "Maintenance and warranty" section of a Library item (Pages/Library/Maintenance.elm).
-   Uses the Library's theme tokens, pills and inputs. */
+/* "Maintenance and warranty" section of a Library item (Pages/Library/Maintenance.elm)
+   and the Maintenance page. Uses the Library's theme tokens, pills and inputs. */
 .maint-section {
   display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 18px 0;
   background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px;
@@ -72,6 +72,37 @@
 .maint-suggestions .lib-muted { margin: 0; }
 .maint-suggestions .lib-chip { text-align: left; }
 
+/* The Maintenance page (Pages/Maintenance.elm): the whole house. Its blocks are the section's cards. */
+.maint-page .maint-section { margin: 0; }
+.maint-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.maint-number {
+  display: flex; align-items: baseline; gap: 10px; min-width: 0;
+  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px;
+}
+.maint-number strong { font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
+.maint-number span { color: var(--text-secondary); font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+.maint-number.is-bad { border-color: color-mix(in srgb, #ef4444 50%, transparent); }
+.maint-number.is-bad strong { color: #ef4444; }
+.maint-number.is-warn { border-color: color-mix(in srgb, var(--accent-solar) 50%, transparent); }
+.maint-number.is-warn strong { color: var(--accent-solar); }
+/* Whose a task or a record is, above its title. */
+.maint-owner { color: var(--text-secondary); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.maint-warranties { display: flex; flex-direction: column; gap: 8px; }
+.maint-warranty-row {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  background: var(--bg-primary); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+}
+.maint-warranty-row.is-warn { border-color: color-mix(in srgb, var(--accent-solar) 55%, transparent); }
+.maint-warranty-row.is-bad { border-color: color-mix(in srgb, #ef4444 55%, transparent); }
+.maint-warranty-row .maint-warranty strong { font-size: 14px; }
+.maint-item-link { color: var(--text-primary); font-weight: 600; font-size: 15px; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.maint-item-link:hover { color: var(--accent-grid); }
+.maint-bar { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--text-secondary) 22%, transparent); overflow: hidden; }
+.maint-bar-fill { height: 100%; border-radius: 999px; background: var(--accent-battery); }
+.maint-warranty-row.is-warn .maint-bar-fill { background: var(--accent-solar); }
+.maint-warranty-row.is-bad .maint-bar-fill { background: #ef4444; }
+.maint-filter { align-self: flex-start; width: auto; max-width: 100%; height: 38px; }
+
 @media (max-width: 900px) {
   .maint-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -93,5 +124,9 @@
   .maint-log .dm-btn { grid-column: 2; grid-row: 1; min-height: 40px; font-size: 14px; }
   .maint-log-main, .maint-log-cost { grid-column: 1 / -1; }
   .maint-add { align-self: stretch; }
+  .maint-numbers { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .maint-number { padding: 12px 14px; }
+  .maint-filter { align-self: stretch; width: 100%; font-size: 16px; height: 44px; }
+  .maint-item-link { flex-basis: 100%; }
   .maint-suggestions .lib-chip { border-radius: 12px; font-size: 14px; }
 }
