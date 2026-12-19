@@ -129,14 +129,14 @@ pub fn text(about: &About, english: bool) -> String {
                     1 => "is 1 day overdue".to_string(),
                     n => format!("is {n} days overdue"),
                 };
-                format!("🛠️ Maintenance: *{title}* {when}{item}. Mark it done in NunSolar → Maintenance.")
+                format!("🛠️ Maintenance: {title} {when}{item}. Mark it done in NunSolar → Maintenance.")
             } else {
                 let when = match days_overdue {
                     0 => "vence hoje".to_string(),
                     1 => "venceu há 1 dia".to_string(),
                     n => format!("venceu há {n} dias"),
                 };
-                format!("🛠️ Manutenção: *{title}* {when}{item}. Marque como feito em NunSolar → Manutenção.")
+                format!("🛠️ Manutenção: {title} {when}{item}. Marque como feito em NunSolar → Manutenção.")
             }
         }
         About::Warranty { item_name, days_left, until, .. } => {
@@ -147,14 +147,14 @@ pub fn text(about: &About, english: bool) -> String {
                     1 => "ends in 1 day".to_string(),
                     n => format!("ends in {n} days"),
                 };
-                format!("🛡️ Warranty: the warranty of *{item_name}* {when} ({date}).")
+                format!("🛡️ Warranty: the warranty of {item_name} {when} ({date}).")
             } else {
                 let when = match days_left {
                     0 => "acaba hoje".to_string(),
                     1 => "acaba em 1 dia".to_string(),
                     n => format!("acaba em {n} dias"),
                 };
-                format!("🛡️ Garantia: a garantia de *{item_name}* {when} ({date}).")
+                format!("🛡️ Garantia: a garantia de {item_name} {when} ({date}).")
             }
         }
     }
@@ -448,27 +448,27 @@ mod tests {
     fn the_texts_in_portuguese() {
         assert_eq!(
             task_text(Some("Painéis do telhado"), 0, false),
-            "🛠️ Manutenção: *Limpar os painéis* vence hoje (Painéis do telhado). Marque como feito em NunSolar → Manutenção."
+            "🛠️ Manutenção: Limpar os painéis vence hoje (Painéis do telhado). Marque como feito em NunSolar → Manutenção."
         );
         assert_eq!(
             task_text(Some("Painéis do telhado"), 5, false),
-            "🛠️ Manutenção: *Limpar os painéis* venceu há 5 dias (Painéis do telhado). Marque como feito em NunSolar → Manutenção."
+            "🛠️ Manutenção: Limpar os painéis venceu há 5 dias (Painéis do telhado). Marque como feito em NunSolar → Manutenção."
         );
-        assert_eq!(task_text(None, 1, false), "🛠️ Manutenção: *Limpar os painéis* venceu há 1 dia. Marque como feito em NunSolar → Manutenção.", "the house's, one day");
-        assert_eq!(task_text(None, 0, false), "🛠️ Manutenção: *Limpar os painéis* vence hoje. Marque como feito em NunSolar → Manutenção.");
-        assert_eq!(warranty_text(45, false), "🛡️ Garantia: a garantia de *Inversor Felicity* acaba em 45 dias (10/03/2027).");
-        assert_eq!(warranty_text(1, false), "🛡️ Garantia: a garantia de *Inversor Felicity* acaba em 1 dia (10/03/2027).");
-        assert_eq!(warranty_text(0, false), "🛡️ Garantia: a garantia de *Inversor Felicity* acaba hoje (10/03/2027).");
+        assert_eq!(task_text(None, 1, false), "🛠️ Manutenção: Limpar os painéis venceu há 1 dia. Marque como feito em NunSolar → Manutenção.", "the house's, one day");
+        assert_eq!(task_text(None, 0, false), "🛠️ Manutenção: Limpar os painéis vence hoje. Marque como feito em NunSolar → Manutenção.");
+        assert_eq!(warranty_text(45, false), "🛡️ Garantia: a garantia de Inversor Felicity acaba em 45 dias (10/03/2027).");
+        assert_eq!(warranty_text(1, false), "🛡️ Garantia: a garantia de Inversor Felicity acaba em 1 dia (10/03/2027).");
+        assert_eq!(warranty_text(0, false), "🛡️ Garantia: a garantia de Inversor Felicity acaba hoje (10/03/2027).");
     }
 
     #[test]
     fn the_texts_in_english() {
-        assert_eq!(task_text(Some("Roof panels"), 0, true), "🛠️ Maintenance: *Limpar os painéis* is due today (Roof panels). Mark it done in NunSolar → Maintenance.");
-        assert_eq!(task_text(Some("Roof panels"), 5, true), "🛠️ Maintenance: *Limpar os painéis* is 5 days overdue (Roof panels). Mark it done in NunSolar → Maintenance.");
-        assert_eq!(task_text(None, 1, true), "🛠️ Maintenance: *Limpar os painéis* is 1 day overdue. Mark it done in NunSolar → Maintenance.");
-        assert_eq!(warranty_text(45, true), "🛡️ Warranty: the warranty of *Inversor Felicity* ends in 45 days (10/03/2027).");
-        assert_eq!(warranty_text(1, true), "🛡️ Warranty: the warranty of *Inversor Felicity* ends in 1 day (10/03/2027).");
-        assert_eq!(warranty_text(0, true), "🛡️ Warranty: the warranty of *Inversor Felicity* ends today (10/03/2027).");
+        assert_eq!(task_text(Some("Roof panels"), 0, true), "🛠️ Maintenance: Limpar os painéis is due today (Roof panels). Mark it done in NunSolar → Maintenance.");
+        assert_eq!(task_text(Some("Roof panels"), 5, true), "🛠️ Maintenance: Limpar os painéis is 5 days overdue (Roof panels). Mark it done in NunSolar → Maintenance.");
+        assert_eq!(task_text(None, 1, true), "🛠️ Maintenance: Limpar os painéis is 1 day overdue. Mark it done in NunSolar → Maintenance.");
+        assert_eq!(warranty_text(45, true), "🛡️ Warranty: the warranty of Inversor Felicity ends in 45 days (10/03/2027).");
+        assert_eq!(warranty_text(1, true), "🛡️ Warranty: the warranty of Inversor Felicity ends in 1 day (10/03/2027).");
+        assert_eq!(warranty_text(0, true), "🛡️ Warranty: the warranty of Inversor Felicity ends today (10/03/2027).");
     }
 
     fn settings(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -560,9 +560,9 @@ mod tests {
         assert_eq!(
             written.iter().map(|e| e.message.as_str()).collect::<Vec<_>>(),
             [
-                "🛠️ Manutenção: *Limpar a poeira* venceu há 3 dias (Inversor Felicity). Marque como feito em NunSolar → Manutenção.",
-                "🛠️ Manutenção: *Testar os disjuntores* vence hoje. Marque como feito em NunSolar → Manutenção.",
-                format!("🛡️ Garantia: a garantia de *Inversor Felicity* acaba em 20 dias ({date}).").as_str(),
+                "🛠️ Manutenção: Limpar a poeira venceu há 3 dias (Inversor Felicity). Marque como feito em NunSolar → Manutenção.",
+                "🛠️ Manutenção: Testar os disjuntores vence hoje. Marque como feito em NunSolar → Manutenção.",
+                format!("🛡️ Garantia: a garantia de Inversor Felicity acaba em 20 dias ({date}).").as_str(),
             ]
         );
         let meta = written[0].metadata.clone().unwrap();
@@ -591,8 +591,8 @@ mod tests {
         set(&app, &[("locale", "en")]);
         assert_eq!(run(&app, today).await, 3);
         let written = events(&app);
-        assert_eq!(written[0].message, "🛠️ Maintenance: *Limpar a poeira* is 3 days overdue (Inversor Felicity). Mark it done in NunSolar → Maintenance.");
-        assert!(written[2].message.starts_with("🛡️ Warranty: the warranty of *Inversor Felicity* ends in 20 days ("), "{}", written[2].message);
+        assert_eq!(written[0].message, "🛠️ Maintenance: Limpar a poeira is 3 days overdue (Inversor Felicity). Mark it done in NunSolar → Maintenance.");
+        assert!(written[2].message.starts_with("🛡️ Warranty: the warranty of Inversor Felicity ends in 20 days ("), "{}", written[2].message);
     }
 
     #[tokio::test]
