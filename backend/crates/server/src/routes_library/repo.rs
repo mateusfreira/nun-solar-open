@@ -1,7 +1,7 @@
 //! Offgrid Library tables (module-owned, created on first use): items,
 //! documents, FTS5 chunks and fault-code rows.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use nunsolar_core::now_ms;
@@ -268,8 +268,25 @@ pub fn set_codes_status(c: &Connection, id: &str, status: &str, count: i64, erro
 pub fn delete_document(c: &Connection, id: &str) -> Result<()> {
     c.execute("DELETE FROM library_chunks WHERE doc_id = ?", [id])?;
     c.execute("DELETE FROM library_codes WHERE doc_id = ?", [id])?;
+    // The maintenance records it was a photo of (table owned by routes_maintenance).
+    crate::routes_maintenance::delete_document_rows(c, id)?;
     c.execute("DELETE FROM library_documents WHERE id = ?", [id])?;
     Ok(())
+}
+
+/// The titles of these documents, by id.
+pub fn document_titles(c: &Connection, ids: &[&str]) -> Result<HashMap<String, String>> {
+    let mut titles = HashMap::new();
+    // In parts, so a long list stays under SQLite's limit of values in one statement.
+    for part in ids.chunks(500) {
+        let marks = vec!["?"; part.len()].join(",");
+        let mut st = c.prepare(&format!("SELECT id, title FROM library_documents WHERE id IN ({marks})"))?;
+        for row in st.query_map(rusqlite::params_from_iter(part), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, title) = row?;
+            titles.insert(id, title);
+        }
+    }
+    Ok(titles)
 }
 
 pub fn doc_languages(c: &Connection, item_ids: &[String]) -> Result<HashSet<String>> {

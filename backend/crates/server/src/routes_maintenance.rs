@@ -3,15 +3,20 @@
 //! bought and until when its warranty lasts. The purchase data can be typed,
 //! or read from a receipt / warranty photo by a model (local first, see
 //! `receipt`). Each item also has its recurring tasks and the history of what
-//! was done (see `tasks`), and the Maintenance page shows the whole house at
-//! once (see `overview`). Nothing here turns a device on or off.
+//! was done (see `tasks`), with photos kept in the Library (see `photos`), and
+//! the Maintenance page shows the whole house at once (see `overview`). Once
+//! an hour what is due and the warranties about to end become events and
+//! Telegram messages (see `reminders`). Nothing here turns a device on or off.
 //!
 //! Dates are `YYYY-MM-DD` strings: the house's local day, no time. "Today" is
 //! the current date in the house timezone, and the date math takes it as a
 //! parameter.
 
+mod demo;
 mod overview;
+mod photos;
 mod receipt;
+mod reminders;
 mod repo;
 mod tasks;
 mod templates;
@@ -32,7 +37,10 @@ use serde_json::{json, Value};
 
 use crate::app::App;
 use crate::routes_library::{self as library, llm};
-pub(crate) use repo::delete_item_rows;
+pub use demo::seed as seed_demo;
+use photos::Photos;
+pub use reminders::start;
+pub(crate) use repo::{delete_document_rows, delete_item_rows};
 use repo::{Log, Ownership, Task};
 
 type Ext = Extension<Arc<App>>;
@@ -43,12 +51,15 @@ const MAX_STORE_CHARS: usize = 120;
 /// A warranty with this many days left, or fewer, is "ending".
 const ENDING_DAYS: i64 = 90;
 
-/// Module state: schema created once.
+/// Module state: schema created once, the reminders started once.
 #[derive(Default)]
 struct MaintState {
     migrated: OnceLock<()>,
+    reminding: OnceLock<()>,
     /// Stands in for the real model call of the receipt reader (unit tests).
     model: Mutex<Option<receipt::ModelCall>>,
+    /// Stands in for Telegram in the reminders (unit tests).
+    telegram: Mutex<Option<reminders::Telegram>>,
 }
 
 fn state(app: &App) -> Arc<MaintState> {
@@ -91,6 +102,7 @@ pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/maintenance/tasks/{id}/done", post(tasks::done_task))
         .route("/api/maintenance/logs", post(tasks::create_log))
         .route("/api/maintenance/logs/{id}", delete(tasks::delete_log))
+        .route("/api/maintenance/logs/{id}/photos", post(photos::add_photo).layer(DefaultBodyLimit::max(library::MAX_UPLOAD_BYTES + 1024)))
 }
 
 /// A JSON object body. It is read here, not by the Json extractor, so a
@@ -223,22 +235,24 @@ pub fn parse_ownership(body: &Value) -> Result<Ownership, &'static str> {
 }
 
 /// What GET and PUT answer: the purchase, the warranty and the tasks seen
-/// from `today`, and the history. Tasks and logs come in the order they are given.
-pub fn item_view(item_id: &str, ownership: Option<&Ownership>, item_tasks: &[Task], item_logs: &[Log], today: NaiveDate) -> Value {
+/// from `today`, and the history with its photos. Tasks and logs come in the
+/// order they are given.
+pub fn item_view(item_id: &str, ownership: Option<&Ownership>, item_tasks: &[Task], item_logs: &[Log], photos: &Photos, today: NaiveDate) -> Value {
     json!({
         "itemId": item_id,
         "today": format_date(today),
         "ownership": ownership,
         "warranty": warranty(ownership.and_then(|o| o.warranty_until.as_deref()), today),
         "tasks": item_tasks.iter().map(|t| tasks::task_view(t, today)).collect::<Vec<_>>(),
-        "logs": item_logs,
+        "logs": item_logs.iter().map(|log| photos::log_view(log, photos)).collect::<Vec<_>>(),
     })
 }
 
 /// The view of an item as it is saved now.
 fn answer_item(app: &App, item_id: &str) -> Res {
     let (ownership, item_tasks, item_logs) = db(app, |c| Ok((repo::get_ownership(c, item_id)?, repo::item_tasks(c, item_id)?, repo::item_logs(c, item_id)?)))?;
-    Ok(ok(item_view(item_id, ownership.as_ref(), &item_tasks, &item_logs, today(app))))
+    let photos = photos::photos_of(app, &item_logs)?;
+    Ok(ok(item_view(item_id, ownership.as_ref(), &item_tasks, &item_logs, &photos, today(app))))
 }
 
 fn library_item(app: &App, id: &str) -> Result<library::Item, Response> {
@@ -421,12 +435,33 @@ mod tests {
 
     // ── over HTTP, on a real instance with an in-memory database ──
 
-    pub(super) fn new_app() -> Arc<App> {
+    fn config() -> Config {
         let mut cfg = Config::default();
         cfg.nundb.url = "ws://127.0.0.1:9".into();
         cfg.server.rule_eval_interval_ms = 3_600_000;
+        cfg
+    }
+
+    pub(super) fn new_app() -> Arc<App> {
+        let cfg = config();
         let live = Publisher::start(cfg.nundb.clone());
         App::start(cfg, Store::open_in_memory().unwrap(), live, None)
+    }
+
+    /// An instance in demo mode. Its Library files go to a folder of their own
+    /// under the system's temporary one (the demo always keeps them on disk).
+    pub(super) fn new_demo_app() -> Arc<App> {
+        new_demo_app_in(std::env::temp_dir().join(format!("nunsolar-maint-test-{}", uuid::Uuid::new_v4())))
+    }
+
+    /// The same, with the Library files under `dir` (the database stays in memory).
+    pub(super) fn new_demo_app_in(dir: std::path::PathBuf) -> Arc<App> {
+        let mut cfg = config();
+        cfg.demo.enabled = true;
+        cfg.server.db_path = dir.join("nunsolar.db");
+        let live = Publisher::start(cfg.nundb.clone());
+        let demo = crate::demo::DemoRuntime::new(cfg.demo.clone());
+        App::start(cfg, Store::open_in_memory().unwrap(), live, Some(demo))
     }
 
     pub(super) async fn serve(app: Arc<App>) -> String {

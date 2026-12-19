@@ -7,6 +7,7 @@ use axum::Extension;
 use chrono::NaiveDate;
 use serde_json::{json, Value};
 
+use super::photos::{self, Photos};
 use super::repo::{self, Log, Ownership, Task};
 use super::{db, format_date, ok, parse_date, tasks, today, warranty_state, Ext, Res};
 use crate::routes_library as library;
@@ -33,8 +34,8 @@ pub fn pct_left(purchased_at: Option<NaiveDate>, until: NaiveDate, today: NaiveD
 
 /// What the page shows, from everything the house keeps. `items` are all
 /// the Library items; `all_tasks` and `logs` come in their API order (logs
-/// already cut to the latest ones) and keep it.
-pub fn overview(today: NaiveDate, items: &[library::Item], all_tasks: &[Task], ownerships: &[(String, Ownership)], logs: &[Log]) -> Value {
+/// already cut to the latest ones) and keep it; `photos` are the logs'.
+pub fn overview(today: NaiveDate, items: &[library::Item], all_tasks: &[Task], ownerships: &[(String, Ownership)], logs: &[Log], photos: &Photos) -> Value {
     // By name, capitals and small letters together; the same name by age.
     let mut by_name: Vec<&library::Item> = items.iter().collect();
     by_name.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()).then(a.created_at.cmp(&b.created_at)).then(a.id.cmp(&b.id)));
@@ -76,7 +77,7 @@ pub fn overview(today: NaiveDate, items: &[library::Item], all_tasks: &[Task], o
     let logs: Vec<Value> = logs
         .iter()
         .map(|log| {
-            let mut view = json!(log);
+            let mut view = photos::log_view(log, photos);
             view["itemName"] = json!(name_of(log.item_id.as_deref()));
             view
         })
@@ -95,7 +96,8 @@ pub fn overview(today: NaiveDate, items: &[library::Item], all_tasks: &[Task], o
 pub async fn get_overview(Extension(app): Ext) -> Res {
     let items = library::all_items(&app)?;
     let (all_tasks, ownerships, logs) = db(&app, |c| Ok((repo::all_tasks(c)?, repo::warranties(c)?, repo::latest_logs(c, MAX_LOGS)?)))?;
-    Ok(ok(overview(today(&app), &items, &all_tasks, &ownerships, &logs)))
+    let photos = photos::photos_of(&app, &logs)?;
+    Ok(ok(overview(today(&app), &items, &all_tasks, &ownerships, &logs, &photos)))
 }
 
 #[cfg(test)]
@@ -166,7 +168,7 @@ mod tests {
             task("t5", Some("it1"), 30),
             task("t6", Some("it1"), 31),
         ];
-        let seen = overview(d(TODAY), &items, &all, &[], &[]);
+        let seen = overview(d(TODAY), &items, &all, &[], &[], &Photos::new());
         assert_eq!(seen["today"], json!(TODAY));
         assert_eq!(seen["counts"], json!({"overdue": 1, "next30": 3, "warrantiesEnding": 0}));
         assert_eq!(ids(&seen["tasks"]), ["t1", "t2", "t4", "t5"], "the one 31 days away and the inactive one are left out; the order is kept");
@@ -214,7 +216,7 @@ mod tests {
             owned("it5", Some("2026-01-01"), None, "typed"),
             owned("gone", Some("2025-01-01"), Some("2026-12-25"), "typed"),
         ];
-        let seen = overview(d(TODAY), &items, &[], &ownerships, &[]);
+        let seen = overview(d(TODAY), &items, &[], &ownerships, &[], &Photos::new());
         let rows = seen["warranties"].as_array().unwrap();
         let order: Vec<&str> = rows.iter().map(|w| w["itemId"].as_str().unwrap()).collect();
         assert_eq!(order, ["it4", "it2", "it1", "it3"], "no end date, no purchase row and a deleted item are left out; the same day goes by name");
@@ -234,10 +236,10 @@ mod tests {
     #[test]
     fn logs_get_the_item_name_and_items_come_by_name() {
         let items = [item("it1", "painéis", "panel"), item("it2", "Bateria", "battery"), item("it3", "Inversor", "inverter")];
-        let seen = overview(d(TODAY), &items, &[], &[], &[log("l1", Some("it3")), log("l2", None), log("l3", Some("gone"))]);
+        let seen = overview(d(TODAY), &items, &[], &[], &[log("l1", Some("it3")), log("l2", None), log("l3", Some("gone"))], &Photos::new());
         assert_eq!(
             seen["logs"][0],
-            json!({"id": "l1", "itemId": "it3", "itemName": "Inversor", "taskId": null, "doneAt": "2026-12-01", "what": "Limpeza", "notes": "", "cost": null, "createdAt": 1})
+            json!({"id": "l1", "itemId": "it3", "itemName": "Inversor", "taskId": null, "doneAt": "2026-12-01", "what": "Limpeza", "notes": "", "cost": null, "createdAt": 1, "photos": []})
         );
         assert_eq!((&seen["logs"][1]["itemId"], &seen["logs"][1]["itemName"]), (&Value::Null, &Value::Null));
         assert_eq!(seen["logs"][2]["itemName"], Value::Null);

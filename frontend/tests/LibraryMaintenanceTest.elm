@@ -239,7 +239,7 @@ suite =
                         ]
         , test "the tasks and the history of the server's answer are read, in its order" <|
             \_ ->
-                "{\"itemId\":\"it1\",\"today\":\"2026-03-10\",\"ownership\":null,\"warranty\":{\"until\":null,\"daysLeft\":null,\"status\":\"none\"},\"tasks\":[{\"id\":\"t1\",\"itemId\":\"it1\",\"title\":\"Limpar os painéis\",\"everyDays\":90,\"lastDoneAt\":null,\"nextDueAt\":\"2026-03-05\",\"templateId\":\"panel-clean\",\"notes\":\"\",\"active\":true,\"createdAt\":1766000000000,\"dueInDays\":-5,\"status\":\"overdue\"},{\"id\":\"t2\",\"itemId\":\"it1\",\"title\":\"Reapertar\",\"everyDays\":180,\"lastDoneAt\":\"2026-01-01\",\"nextDueAt\":\"2026-06-30\",\"templateId\":null,\"notes\":\"\",\"active\":false,\"createdAt\":1766000000001,\"dueInDays\":112,\"status\":\"upcoming\"}],\"logs\":[{\"id\":\"l1\",\"itemId\":\"it1\",\"taskId\":\"t1\",\"doneAt\":\"2026-03-10\",\"what\":\"Limpar os painéis\",\"notes\":\"\",\"cost\":120.0,\"createdAt\":1766000000000},{\"id\":\"l2\",\"itemId\":\"it1\",\"taskId\":null,\"doneAt\":\"2026-02-01\",\"what\":\"Troca do disjuntor\",\"notes\":\"40 A\",\"cost\":null,\"createdAt\":1766000000002}]}"
+                "{\"itemId\":\"it1\",\"today\":\"2026-03-10\",\"ownership\":null,\"warranty\":{\"until\":null,\"daysLeft\":null,\"status\":\"none\"},\"tasks\":[{\"id\":\"t1\",\"itemId\":\"it1\",\"title\":\"Limpar os painéis\",\"everyDays\":90,\"lastDoneAt\":null,\"nextDueAt\":\"2026-03-05\",\"templateId\":\"panel-clean\",\"notes\":\"\",\"active\":true,\"createdAt\":1766000000000,\"dueInDays\":-5,\"status\":\"overdue\"},{\"id\":\"t2\",\"itemId\":\"it1\",\"title\":\"Reapertar\",\"everyDays\":180,\"lastDoneAt\":\"2026-01-01\",\"nextDueAt\":\"2026-06-30\",\"templateId\":null,\"notes\":\"\",\"active\":false,\"createdAt\":1766000000001,\"dueInDays\":112,\"status\":\"upcoming\"}],\"logs\":[{\"id\":\"l1\",\"itemId\":\"it1\",\"taskId\":\"t1\",\"doneAt\":\"2026-03-10\",\"what\":\"Limpar os painéis\",\"notes\":\"\",\"cost\":120.0,\"createdAt\":1766000000000,\"photos\":[{\"documentId\":\"d1\",\"title\":\"antes.jpg\"},{\"documentId\":\"d2\",\"title\":\"depois.png\"}]},{\"id\":\"l2\",\"itemId\":\"it1\",\"taskId\":null,\"doneAt\":\"2026-02-01\",\"what\":\"Troca do disjuntor\",\"notes\":\"40 A\",\"cost\":null,\"createdAt\":1766000000002,\"photos\":[]}]}"
                     |> D.decodeString H.itemViewDecoder
                     |> Result.map (\v -> ( v.today, v.tasks, v.logs ))
                     |> Expect.equal
@@ -248,8 +248,16 @@ suite =
                             , [ { id = "t1", itemId = Just "it1", itemName = Nothing, title = "Limpar os painéis", everyDays = 90, nextDueAt = "2026-03-05", active = True, dueInDays = -5, status = "overdue" }
                               , { id = "t2", itemId = Just "it1", itemName = Nothing, title = "Reapertar", everyDays = 180, nextDueAt = "2026-06-30", active = False, dueInDays = 112, status = "upcoming" }
                               ]
-                            , [ { id = "l1", itemId = Just "it1", itemName = Nothing, doneAt = "2026-03-10", what = "Limpar os painéis", notes = "", cost = Just 120 }
-                              , { id = "l2", itemId = Just "it1", itemName = Nothing, doneAt = "2026-02-01", what = "Troca do disjuntor", notes = "40 A", cost = Nothing }
+                            , [ { id = "l1"
+                                , itemId = Just "it1"
+                                , itemName = Nothing
+                                , doneAt = "2026-03-10"
+                                , what = "Limpar os painéis"
+                                , notes = ""
+                                , cost = Just 120
+                                , photos = [ { documentId = "d1", title = "antes.jpg" }, { documentId = "d2", title = "depois.png" } ]
+                                }
+                              , { id = "l2", itemId = Just "it1", itemName = Nothing, doneAt = "2026-02-01", what = "Troca do disjuntor", notes = "40 A", cost = Nothing, photos = [] }
                               ]
                             )
                         )
@@ -370,10 +378,30 @@ suite =
                                 [ { itemId = "it1", itemName = "Inversor", until = "2027-03-10", daysLeft = 81, status = "ending", source = "receipt", pct = Just 11 }
                                 , { itemId = "it2", itemName = "Bateria", until = "2030-01-01", daysLeft = 1109, status = "active", source = "typed", pct = Nothing }
                                 ]
-                            , logs = [ { id = "l1", itemId = Nothing, itemName = Nothing, doneAt = "2026-12-01", what = "Dedetização", notes = "", cost = Just 250 } ]
+                            , logs = [ { id = "l1", itemId = Nothing, itemName = Nothing, doneAt = "2026-12-01", what = "Dedetização", notes = "", cost = Just 250, photos = [] } ]
                             , items = [ { id = "it2", name = "Bateria" }, { id = "it1", name = "Inversor" } ]
                             }
                         )
+        , test "a record gets photos when the Library can keep files and it is of an item" <|
+            \_ ->
+                [ H.takesPhotos True "it1", H.takesPhotos False "it1", H.takesPhotos True "", H.takesPhotos False "" ]
+                    |> Expect.equal [ True, False, False, False ]
+        , test "a photo is sent to its record with the file name in the address" <|
+            \_ ->
+                [ H.photoUploadUrl "l1" "antes.jpg", H.photoUploadUrl "l1" "Foto do inversor (1) ção.JPG" ]
+                    |> Expect.equal
+                        [ "/api/maintenance/logs/l1/photos?filename=antes.jpg"
+                        , "/api/maintenance/logs/l1/photos?filename=Foto%20do%20inversor%20(1)%20%C3%A7%C3%A3o.JPG"
+                        ]
+        , test "a photo is opened as the Library's download of the document" <|
+            \_ ->
+                H.photoFileUrl "d1" |> Expect.equal "/api/library/documents/d1/file?download=1"
+        , test "a record of an older server, with no photos in it, has none" <|
+            \_ ->
+                "{\"itemId\":\"it1\",\"today\":\"2026-03-10\",\"ownership\":null,\"warranty\":{\"until\":null,\"daysLeft\":null,\"status\":\"none\"},\"tasks\":[],\"logs\":[{\"id\":\"l1\",\"itemId\":\"it1\",\"taskId\":null,\"doneAt\":\"2026-03-10\",\"what\":\"Limpeza\",\"notes\":\"\",\"cost\":null,\"createdAt\":1}]}"
+                    |> D.decodeString H.itemViewDecoder
+                    |> Result.map (.logs >> List.map .photos)
+                    |> Expect.equal (Ok [ [] ])
         , test "the suggestions of a category are read" <|
             \_ ->
                 D.decodeString H.templatesDecoder "[{\"id\":\"panel-clean\",\"categories\":[\"panel\"],\"everyDays\":90,\"titleEn\":\"Clean the panels (water and a soft cloth, early morning or late afternoon)\",\"titlePt\":\"Limpar os painéis (água e pano macio, de manhã cedo ou no fim da tarde)\"}]"
@@ -399,4 +427,4 @@ emptyTask =
 -}
 pageLog : String -> Maybe String -> H.Log
 pageLog id itemId =
-    { id = id, itemId = itemId, itemName = Nothing, doneAt = "2026-12-01", what = "Limpeza", notes = "", cost = Nothing }
+    { id = id, itemId = itemId, itemName = Nothing, doneAt = "2026-12-01", what = "Limpeza", notes = "", cost = Nothing, photos = [] }

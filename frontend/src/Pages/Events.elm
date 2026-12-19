@@ -74,6 +74,10 @@ typeColor t =
         "system_start" ->
             "var(--accent-grid)"
 
+        -- A task that is due or a warranty about to end.
+        "maintenance" ->
+            "var(--accent-solar)"
+
         _ ->
             "var(--text-secondary)"
 

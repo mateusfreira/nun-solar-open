@@ -6,13 +6,16 @@ overdue and upcoming tasks of every item and of the house itself, the
 warranty of every item that has one, and the latest history with a filter.
 The task cards, the "done" form and the forms that add a task or a record
 are the ones of the Library item's section (`Pages.Library.Maintenance.Tasks`).
-After every change the page is loaded again from the server.
+A record of an item can get photos when the Library can keep files, which
+the page asks the Library once. After every change the page is loaded again
+from the server.
 -}
 
 import Api
 import Html exposing (Html, a, div, h2, h3, p, section, span, strong, text)
 import Html.Attributes exposing (attribute, class, href, style)
 import Http
+import Json.Decode as D
 import Pages.Library.Maintenance as Section
 import Pages.Library.Maintenance.Helpers as H exposing (Overview, WarrantyRow)
 import Pages.Library.Maintenance.Tasks as Tasks
@@ -25,11 +28,13 @@ type alias Model =
     { overview : Maybe Overview
     , error : Maybe String
     , tasks : Tasks.Model
+    , storageOk : Bool -- the Library can keep files (not known yet: it cannot)
     }
 
 
 type Msg
     = Got (Result Http.Error Overview)
+    | GotStorage (Result Http.Error Bool)
     | TasksMsg Tasks.Msg
     | Confirmed ( String, Bool )
 
@@ -41,14 +46,16 @@ load =
 
 init : Shared -> ( Model, Cmd Msg )
 init _ =
-    ( { overview = Nothing, error = Nothing, tasks = Tasks.init }, load )
+    ( { overview = Nothing, error = Nothing, tasks = Tasks.init, storageOk = False }
+    , Cmd.batch [ load, Api.getJson "/api/library/status" (D.field "ok" D.bool) GotStorage ]
+    )
 
 
 {-| The page is the whole house's: the cards say whose they are and the forms ask.
 -}
 context : Model -> Tasks.Context
 context model =
-    { item = Nothing, items = model.overview |> Maybe.map .items |> Maybe.withDefault [] }
+    { item = Nothing, items = model.overview |> Maybe.map .items |> Maybe.withDefault [], storageOk = model.storageOk }
 
 
 update : Shared -> Msg -> Model -> ( Model, Cmd Msg, List Effect )
@@ -60,15 +67,18 @@ update shared msg model =
         Got (Err e) ->
             ( { model | error = Just (Api.errorMessage e) }, Cmd.none, [] )
 
+        GotStorage result ->
+            ( { model | storageOk = Result.withDefault False result }, Cmd.none, [] )
+
         TasksMsg m ->
             let
-                ( tasks, cmd, changed ) =
+                ( tasks, cmd, after ) =
                     Tasks.update (context model) m model.tasks
             in
             ( { model | tasks = tasks }
             , Cmd.batch
                 [ Cmd.map TasksMsg cmd
-                , if changed then
+                , if after.reload then
                     load
 
                   else

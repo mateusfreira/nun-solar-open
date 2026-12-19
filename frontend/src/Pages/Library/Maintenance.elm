@@ -1,4 +1,4 @@
-module Pages.Library.Maintenance exposing (Model, Msg, confirmed, fromJs, init, isConfirm, isMessage, load, update, view, warrantyLine)
+module Pages.Library.Maintenance exposing (Model, Msg, confirmed, fromJs, init, isConfirm, isMessage, load, refresh, update, view, warrantyLine)
 
 {-| "Maintenance and warranty" section of a Library item: when and where it
 was bought, and until when the warranty lasts. The fields can be typed, or
@@ -119,7 +119,8 @@ show v model =
     }
 
 
-{-| The `Bool` says the item's documents changed (the receipt was kept as one).
+{-| The `Bool` says the item's documents changed (the receipt was kept as
+one, or photos were added to a record).
 -}
 update : { itemId : String, category : String, storageOk : Bool } -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update { itemId, category, storageOk } msg model =
@@ -218,19 +219,19 @@ update { itemId, category, storageOk } msg model =
 
         TasksMsg m ->
             let
-                ( tasks, cmd, changed ) =
-                    Tasks.update (tasksContext itemId category) m model.tasks
+                ( tasks, cmd, after ) =
+                    Tasks.update (tasksContext itemId category storageOk) m model.tasks
             in
             ( { model | tasks = tasks }
             , Cmd.batch
                 [ Cmd.map TasksMsg cmd
-                , if changed then
-                    Api.getJson ("/api/maintenance/items/" ++ itemId) H.itemViewDecoder (Reloaded itemId)
+                , if after.reload then
+                    refresh itemId
 
                   else
                     Cmd.none
                 ]
-            , False
+            , after.documents
             )
 
         Reloaded forItem (Ok v) ->
@@ -245,15 +246,25 @@ update { itemId, category, storageOk } msg model =
             ( model, Cmd.none, False )
 
 
+{-| The tasks and the history again (a document that was a photo of a
+record may be gone). What is typed in the purchase form stays.
+-}
+refresh : String -> Cmd Msg
+refresh itemId =
+    Api.getJson ("/api/maintenance/items/" ++ itemId) H.itemViewDecoder (Reloaded itemId)
+
+
 {-| The tasks and the history below are the item's own.
 -}
-tasksContext : String -> String -> Tasks.Context
-tasksContext itemId category =
-    { item = Just { id = itemId, category = category }, items = [] }
+tasksContext : String -> String -> Bool -> Tasks.Context
+tasksContext itemId category storageOk =
+    { item = Just { id = itemId, category = category }, items = [], storageOk = storageOk }
 
 
-view : Shared -> { a | id : String, category : String } -> Model -> Html Msg
-view shared item model =
+{-| `storageOk`: whether the Library can keep files now (photos need it).
+-}
+view : Shared -> { a | id : String, category : String } -> Bool -> Model -> Html Msg
+view shared item storageOk model =
     let
         t =
             Shared.t shared
@@ -262,7 +273,7 @@ view shared item model =
         (h3 [] [ text (t "maintenance.section.title") ]
             :: (if model.loaded then
                     [ viewWarranty shared item.id model, viewReceipt shared (H.catalogModels item.category) model, viewForm shared model ]
-                        ++ List.map (Html.map TasksMsg) (Tasks.view shared (tasksContext item.id item.category) model.tasks)
+                        ++ List.map (Html.map TasksMsg) (Tasks.view shared (tasksContext item.id item.category storageOk) model.tasks)
 
                 else
                     case model.error of

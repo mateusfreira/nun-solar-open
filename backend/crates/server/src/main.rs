@@ -89,11 +89,14 @@ async fn start_instance(cfg: Config, store: Store, live: Publisher) -> Arc<App> 
                 let _ = app.store.upsert_device(&d);
             }
         }
+        // The same home's Library items, with their warranties, tasks and history.
+        routes_maintenance::seed_demo(&app);
     }
     app.start_all_collectors();
     if !app.cfg.server.read_only {
         routes_cameras::start(&app);
         routes_dashboard::start(&app);
+        routes_maintenance::start(&app);
         // Main-bank forecast learned from the batteries' BMS (not in the simulated demo home).
         if !app.is_demo() {
             energy_forecast::start(&app);

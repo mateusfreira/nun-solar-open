@@ -14,6 +14,7 @@ use nunsolar_core::now_ms;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::photos::{log_view, Photos};
 use super::repo::{self, Log, Task};
 use super::{body_object, db, err, format_date, ok, optional_date, optional_text, parse_date, templates, today, whole_number, Ext, Res};
 use crate::app::App;
@@ -270,7 +271,7 @@ pub async fn done_task(Extension(app): Ext, Path(id): Path<String>, body: Bytes)
     log.created_at = now_ms();
     db(&app, |c| repo::save_done(c, &task, &log))?;
     tracing::info!(task = %task.id, done = %log.done_at, next = %task.next_due_at, "Maintenance: task done");
-    Ok(created(json!({"task": task_view(&task, today), "log": log})))
+    Ok(created(json!({"task": task_view(&task, today), "log": log_view(&log, &Photos::new())})))
 }
 
 pub async fn create_log(Extension(app): Ext, body: Bytes) -> Res {
@@ -280,7 +281,7 @@ pub async fn create_log(Extension(app): Ext, body: Bytes) -> Res {
     log.id = uuid::Uuid::new_v4().to_string();
     log.created_at = now_ms();
     db(&app, |c| repo::insert_log(c, &log))?;
-    Ok(created(json!(log)))
+    Ok(created(log_view(&log, &Photos::new())))
 }
 
 pub async fn delete_log(Extension(app): Ext, Path(id): Path<String>) -> Res {
@@ -684,7 +685,7 @@ mod tests {
         assert!(!log["id"].as_str().unwrap().is_empty() && log["createdAt"].as_i64().unwrap() > 1_700_000_000_000);
         assert_eq!(
             log,
-            &json!({"id": log["id"], "itemId": item, "taskId": id, "doneAt": day(today, 0), "what": "Limpar os painéis", "notes": "com água", "cost": 120.0, "createdAt": log["createdAt"]})
+            &json!({"id": log["id"], "itemId": item, "taskId": id, "doneAt": day(today, 0), "what": "Limpar os painéis", "notes": "com água", "cost": 120.0, "createdAt": log["createdAt"], "photos": []})
         );
 
         // An older day afterwards: the log is made, the dates stay.
@@ -741,7 +742,7 @@ mod tests {
         assert_eq!(status, 201);
         assert_eq!(
             log,
-            json!({"id": log["id"], "itemId": item, "taskId": null, "doneAt": day(today, -3), "what": "Troca do disjuntor", "notes": "40 A", "cost": 85.5, "createdAt": log["createdAt"]})
+            json!({"id": log["id"], "itemId": item, "taskId": null, "doneAt": day(today, -3), "what": "Troca do disjuntor", "notes": "40 A", "cost": 85.5, "createdAt": log["createdAt"], "photos": []})
         );
         let (status, house) = api.post("/api/maintenance/logs", json!({"what": "Poda das árvores"})).await;
         assert_eq!((status, &house["itemId"], &house["doneAt"], &house["cost"]), (201, &Value::Null, &json!(day(today, 0)), &Value::Null));

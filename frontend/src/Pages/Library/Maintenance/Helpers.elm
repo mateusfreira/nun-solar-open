@@ -10,6 +10,7 @@ module Pages.Library.Maintenance.Helpers exposing
     , LogForm
     , Overview
     , Ownership
+    , Photo
     , Task
     , TaskForm
     , Template
@@ -39,10 +40,13 @@ module Pages.Library.Maintenance.Helpers exposing
     , overdueLabel
     , overviewDecoder
     , ownerName
+    , photoFileUrl
+    , photoUploadUrl
     , pillClass
     , pillText
     , reais
     , setField
+    , takesPhotos
     , templateTitle
     , templatesDecoder
     , warrantiesLabel
@@ -58,6 +62,7 @@ shows of the whole house.
 import Json.Decode as D
 import Json.Encode as E
 import Pages.OffGrid.Catalog as Catalog
+import Url
 
 
 {-| Purchase and warranty saved for an item.
@@ -98,11 +103,25 @@ type alias Task =
     }
 
 
+{-| A photo of a maintenance: a document of the item, kept in the Library.
+-}
+type alias Photo =
+    { documentId : String, title : String }
+
+
 {-| One maintenance that happened: from a task, or on its own; on an item,
 or on the whole house (`itemId` is then `Nothing`).
 -}
 type alias Log =
-    { id : String, itemId : Maybe String, itemName : Maybe String, doneAt : String, what : String, notes : String, cost : Maybe Float }
+    { id : String
+    , itemId : Maybe String
+    , itemName : Maybe String
+    , doneAt : String
+    , what : String
+    , notes : String
+    , cost : Maybe Float
+    , photos : List Photo
+    }
 
 
 {-| A suggested task for a Library category.
@@ -207,7 +226,7 @@ taskDecoder =
 
 logDecoder : D.Decoder Log
 logDecoder =
-    D.map7 Log
+    D.map8 Log
         (D.field "id" D.string)
         (nullable "itemId" D.string)
         (nullable "itemName" D.string)
@@ -215,6 +234,7 @@ logDecoder =
         (D.field "what" D.string)
         (D.map (Maybe.withDefault "") (nullable "notes" D.string))
         (nullable "cost" D.float)
+        (D.map (Maybe.withDefault []) (nullable "photos" (D.list (D.map2 Photo (D.field "documentId" D.string) (D.field "title" D.string)))))
 
 
 {-| The answer of GET /api/maintenance/templates.
@@ -768,6 +788,29 @@ ownerName t itemName =
 
         Nothing ->
             t "maintenance.page.house"
+
+
+{-| Whether a record can get photos: they are kept in the Library as
+documents of an item, so its storage has to be there and the record has to
+be of an item (`itemId` is "" for the whole house).
+-}
+takesPhotos : Bool -> String -> Bool
+takesPhotos storageOk itemId =
+    storageOk && itemId /= ""
+
+
+{-| Where a photo of a record is sent, as the raw body of a POST.
+-}
+photoUploadUrl : String -> String -> String
+photoUploadUrl logId filename =
+    "/api/maintenance/logs/" ++ logId ++ "/photos?filename=" ++ Url.percentEncode filename
+
+
+{-| A photo is opened as the Library's download of its document.
+-}
+photoFileUrl : String -> String
+photoFileUrl documentId =
+    "/api/library/documents/" ++ documentId ++ "/file?download=1"
 
 
 {-| The history of the page under its filter: "" is everything, "house" the

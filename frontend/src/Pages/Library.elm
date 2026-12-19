@@ -777,7 +777,8 @@ update shared msg model =
             ( model, Api.request "POST" ("/api/library/documents/" ++ doc.id ++ "/reindex") Http.emptyBody noBody Done, [] )
 
         Done _ ->
-            ( model, reloadOpen model, [] )
+            -- A document can be a photo of a maintenance record: the history shows its name.
+            ( model, Cmd.batch [ reloadOpen model, model.openId |> Maybe.map (Maintenance.refresh >> Cmd.map MaintenanceMsg) |> Maybe.withDefault Cmd.none ], [] )
 
         SetKind k ->
             ( withDetail { detail | kind = k }, Cmd.none, [] )
@@ -1612,7 +1613,7 @@ viewDetail shared model =
                                             []
                                    )
                             )
-                       , Html.map MaintenanceMsg (Maintenance.view shared item model.maintenance)
+                       , Html.map MaintenanceMsg (Maintenance.view shared item storageOk model.maintenance)
                        , viewCodes shared item
                        ]
                 )

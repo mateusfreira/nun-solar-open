@@ -26,15 +26,15 @@ use sha2::{Digest, Sha256};
 
 use crate::app::App;
 use llm::{LlmSettings, LocalSlots};
-pub(crate) use repo::Item;
-use repo::{Document, ItemInput};
+use repo::ItemInput;
+pub(crate) use repo::{Document, Item};
 use text::{CodeInput, Excerpt};
 
 type Ext = Extension<Arc<App>>;
 
 pub const CATEGORIES: [&str; 8] = ["inverter", "charge_controller", "battery", "power_station", "panel", "breaker", "ac", "other"];
-pub const DOC_KINDS: [&str; 6] = ["manual", "datasheet", "wiring", "warranty", "receipt", "other"];
-const MAX_UPLOAD_BYTES: usize = 100 * 1024 * 1024;
+pub const DOC_KINDS: [&str; 7] = ["manual", "datasheet", "wiring", "warranty", "receipt", "service-photo", "other"];
+pub(crate) const MAX_UPLOAD_BYTES: usize = 100 * 1024 * 1024;
 
 fn ext_mime(ext: &str) -> Option<&'static str> {
     match ext {
@@ -141,6 +141,19 @@ pub(crate) fn all_items(app: &App) -> Result<Vec<Item>, Response> {
     db(app, repo::list_items)
 }
 
+/// The titles of these documents by id, for the same modules. A document
+/// that is gone is left out.
+pub(crate) fn document_titles(app: &App, ids: &[&str]) -> Result<HashMap<String, String>, Response> {
+    db(app, |c| repo::document_titles(c, ids))
+}
+
+/// Adds an item as the API does, for the demo home's own Library.
+pub(crate) fn add_item(app: &App, name: &str, category: &str, brand: &str, model: &str, device_id: Option<String>) -> Result<Item, Response> {
+    let input = ItemInput { name: name.into(), category: category.into(), brand: brand.into(), model: model.into(), serial: String::new(), notes: String::new(), device_id };
+    let id = uuid::Uuid::new_v4().to_string();
+    db(app, |c| repo::create_item(c, &id, &input))
+}
+
 async fn list_items(Extension(app): Ext) -> Res {
     let items = db(&app, repo::list_items)?;
     Ok(ok(items.iter().map(|i| with_device(&app, i)).collect::<Vec<_>>()))
@@ -241,11 +254,26 @@ async fn upload(Extension(app): Ext, Path(id): Path<String>, Query(q): Query<Upl
     let item = db(&app, |c| repo::get_item(c, &id))?.ok_or_else(|| err(404, "Item not found"))?;
     let filename = q.filename.unwrap_or_default().trim().to_string();
     let kind = q.kind.filter(|k| !k.is_empty()).unwrap_or_else(|| "manual".into());
+    let (doc, created) = add_document(&app, &item, &filename, q.title, &kind, body).await?;
+    if !created {
+        let mut v = json!(doc);
+        v["duplicate"] = json!(true);
+        return Ok(ok(v));
+    }
+    Ok((StatusCode::CREATED, Json(json!(doc))).into_response())
+}
+
+/// Stores a file as a document of `item`: checks it, saves it in the object
+/// storage, records it and queues its text for indexing. The upload route
+/// does this, and so do the modules that keep their files in the Library
+/// (maintenance photos). `false` comes with the document the item already
+/// had, when the same file is sent again.
+pub(crate) async fn add_document(app: &Arc<App>, item: &Item, filename: &str, title: Option<String>, kind: &str, body: Bytes) -> Result<(Document, bool), Response> {
     let ext = filename.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
     let Some(mime) = (!filename.is_empty()).then(|| ext_mime(&ext)).flatten() else {
         return Err(err(400, "filename must end in .pdf, .png, .jpg or .webp"));
     };
-    if !DOC_KINDS.contains(&kind.as_str()) {
+    if !DOC_KINDS.contains(&kind) {
         return Err(err(400, format!("kind must be one of: {}", DOC_KINDS.join(", "))));
     }
     if body.len() > MAX_UPLOAD_BYTES {
@@ -258,32 +286,30 @@ async fn upload(Extension(app): Ext, Path(id): Path<String>, Query(q): Query<Upl
         return Err(err(400, "That file is not a valid PDF"));
     }
     let sha = hex::encode(Sha256::digest(&body));
-    if let Some(existing) = db(&app, |c| repo::find_document_by_sha(c, &item.id, &sha))? {
-        let mut v = json!(existing);
-        v["duplicate"] = json!(true);
-        return Ok(ok(v));
+    if let Some(existing) = db(app, |c| repo::find_document_by_sha(c, &item.id, &sha))? {
+        return Ok((existing, false));
     }
     let doc_id = uuid::Uuid::new_v4().to_string();
     // The object key is our own id + extension — the user's filename never becomes a path.
     let object_key = format!("{doc_id}.{ext}");
-    let store = storage::store_for(&app);
+    let store = storage::store_for(app);
     if let Err(e) = store.put(&object_key, &body, mime).await {
         tracing::error!(item = %item.id, "Library: object store upload failed: {e:#}");
         return Err(err(502, format!("Couldn't save to object storage: {e}")));
     }
-    let title = q.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or_else(|| match filename.rsplit_once('.') {
+    let title = title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or_else(|| match filename.rsplit_once('.') {
         Some((stem, _)) => stem.to_string(),
-        None => filename.clone(),
+        None => filename.to_string(),
     });
-    let doc = db(&app, |c| {
+    let doc = db(app, |c| {
         repo::create_document(
             c,
             &repo::DocInput {
                 id: &doc_id,
                 item_id: &item.id,
                 title: &title,
-                kind: &kind,
-                filename: &filename,
+                kind,
+                filename,
                 mime_type: mime,
                 size_bytes: body.len() as i64,
                 object_key: &object_key,
@@ -293,7 +319,7 @@ async fn upload(Extension(app): Ext, Path(id): Path<String>, Query(q): Query<Upl
     })?;
     tracing::info!(item = %item.id, doc = %doc_id, size = body.len(), "Library: document uploaded");
     enqueue_index(app.clone(), doc.clone(), body.to_vec());
-    Ok((StatusCode::CREATED, Json(json!(doc))).into_response())
+    Ok((doc, true))
 }
 
 #[derive(Deserialize)]

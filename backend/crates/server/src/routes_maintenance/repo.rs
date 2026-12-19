@@ -1,6 +1,8 @@
 //! Maintenance tables (module-owned, created on first use): the purchase
-//! and warranty of an item, its recurring tasks and the log of what was done.
-//! `maint_reminders_sent` is created now and filled by a later delivery.
+//! and warranty of an item, its recurring tasks, the log of what was done
+//! with its photos, and the reminders already sent.
+
+use std::collections::HashSet;
 
 use anyhow::Result;
 use nunsolar_core::now_ms;
@@ -43,8 +45,13 @@ CREATE TABLE IF NOT EXISTS maint_logs (
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS maint_reminders_sent (
-  key TEXT PRIMARY KEY,
-  sent_at INTEGER NOT NULL
+  key TEXT PRIMARY KEY,                  -- see `reminders`
+  sent_at INTEGER NOT NULL               -- epoch ms
+);
+CREATE TABLE IF NOT EXISTS maint_log_photos (
+  log_id TEXT NOT NULL,                  -- maint_logs.id
+  document_id TEXT NOT NULL,             -- library_documents.id (a document of the log's item)
+  PRIMARY KEY (log_id, document_id)
 );
 ";
 
@@ -243,9 +250,59 @@ pub fn insert_log(c: &Connection, l: &Log) -> Result<()> {
     Ok(())
 }
 
+/// Removes the log and the links to its photos. The photos stay in the Library.
 pub fn delete_log(c: &Connection, id: &str) -> Result<()> {
-    c.execute("DELETE FROM maint_logs WHERE id = ?", [id])?;
+    let tx = c.unchecked_transaction()?;
+    tx.execute("DELETE FROM maint_log_photos WHERE log_id = ?", [id])?;
+    tx.execute("DELETE FROM maint_logs WHERE id = ?", [id])?;
+    tx.commit()?;
     Ok(())
+}
+
+/// Links a Library document to a log as its photo. Linking it twice is the same as once.
+pub fn add_photo(c: &Connection, log_id: &str, document_id: &str) -> Result<()> {
+    c.execute("INSERT OR IGNORE INTO maint_log_photos (log_id, document_id) VALUES (?1, ?2)", [log_id, document_id])?;
+    Ok(())
+}
+
+/// The photos of these logs as (log id, document id), each log's in the order they were added.
+pub fn photos(c: &Connection, log_ids: &[&str]) -> Result<Vec<(String, String)>> {
+    let mut rows = vec![];
+    // In parts, so a long history stays under SQLite's limit of values in one statement.
+    for part in log_ids.chunks(500) {
+        let marks = vec!["?"; part.len()].join(",");
+        let mut st = c.prepare(&format!("SELECT log_id, document_id FROM maint_log_photos WHERE log_id IN ({marks}) ORDER BY rowid ASC"))?;
+        for row in st.query_map(rusqlite::params_from_iter(part), |r| Ok((r.get(0)?, r.get(1)?)))? {
+            rows.push(row?);
+        }
+    }
+    Ok(rows)
+}
+
+/// The keys of the reminders already sent.
+pub fn sent_keys(c: &Connection) -> Result<HashSet<String>> {
+    let mut st = c.prepare("SELECT key FROM maint_reminders_sent")?;
+    let keys = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<HashSet<String>>>()?;
+    Ok(keys)
+}
+
+/// Records reminders as sent at `now` (epoch ms). A key already there keeps its time.
+pub fn mark_sent(c: &Connection, keys: &[String], now: i64) -> Result<()> {
+    for key in keys {
+        c.execute("INSERT OR IGNORE INTO maint_reminders_sent (key, sent_at) VALUES (?1, ?2)", params![key, now])?;
+    }
+    Ok(())
+}
+
+/// Forgets the reminders sent before `before` (epoch ms).
+pub fn prune_sent(c: &Connection, before: i64) -> Result<usize> {
+    Ok(c.execute("DELETE FROM maint_reminders_sent WHERE sent_at < ?", [before])?)
+}
+
+/// Whether the module holds nothing yet: no purchase, no task and no log.
+pub fn is_empty(c: &Connection) -> Result<bool> {
+    let rows: i64 = c.query_row("SELECT (SELECT COUNT(*) FROM maint_ownership) + (SELECT COUNT(*) FROM maint_tasks) + (SELECT COUNT(*) FROM maint_logs)", [], |r| r.get(0))?;
+    Ok(rows == 0)
 }
 
 /// Everything the module keeps about one Library item. The Library calls this
@@ -255,7 +312,16 @@ pub fn delete_item_rows(c: &Connection, item_id: &str) -> Result<()> {
     migrate(c)?;
     c.execute("DELETE FROM maint_ownership WHERE item_id = ?", [item_id])?;
     c.execute("DELETE FROM maint_tasks WHERE item_id = ?", [item_id])?;
+    c.execute("DELETE FROM maint_log_photos WHERE log_id IN (SELECT id FROM maint_logs WHERE item_id = ?)", [item_id])?;
     c.execute("DELETE FROM maint_logs WHERE item_id = ?", [item_id])?;
+    Ok(())
+}
+
+/// The links to one Library document. The Library calls this when it deletes
+/// the document, as it calls `delete_item_rows` for an item.
+pub fn delete_document_rows(c: &Connection, document_id: &str) -> Result<()> {
+    migrate(c)?;
+    c.execute("DELETE FROM maint_log_photos WHERE document_id = ?", [document_id])?;
     Ok(())
 }
 
@@ -284,11 +350,11 @@ mod tests {
     }
 
     #[test]
-    fn creates_the_four_tables() {
+    fn creates_the_five_tables() {
         let c = db();
         let mut st = c.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'maint_%' ORDER BY name").unwrap();
         let names: Vec<String> = st.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
-        assert_eq!(names, ["maint_logs", "maint_ownership", "maint_reminders_sent", "maint_tasks"]);
+        assert_eq!(names, ["maint_log_photos", "maint_logs", "maint_ownership", "maint_reminders_sent", "maint_tasks"]);
     }
 
     #[test]
@@ -446,5 +512,80 @@ mod tests {
     fn deleting_works_before_the_tables_exist() {
         let c = Connection::open_in_memory().unwrap();
         delete_item_rows(&c, "it1").unwrap();
+        let c = Connection::open_in_memory().unwrap();
+        delete_document_rows(&c, "d1").unwrap();
+    }
+
+    fn links(c: &Connection) -> Vec<(String, String)> {
+        let mut st = c.prepare("SELECT log_id, document_id FROM maint_log_photos ORDER BY rowid").unwrap();
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    fn pair(log: &str, document: &str) -> (String, String) {
+        (log.to_string(), document.to_string())
+    }
+
+    #[test]
+    fn photos_come_in_the_order_they_were_added_and_only_of_the_logs_asked() {
+        let c = db();
+        for (log, document) in [("l1", "d2"), ("l2", "d3"), ("l1", "d1"), ("l1", "d2"), ("l3", "d4")] {
+            add_photo(&c, log, document).unwrap();
+        }
+        assert_eq!(photos(&c, &["l1", "l2"]).unwrap(), [pair("l1", "d2"), pair("l2", "d3"), pair("l1", "d1")], "the same photo twice is one link");
+        assert_eq!(photos(&c, &["l9"]).unwrap(), []);
+        assert_eq!(photos(&c, &[]).unwrap(), []);
+    }
+
+    #[test]
+    fn a_long_history_is_asked_in_parts() {
+        let c = db();
+        let ids: Vec<String> = (0..1201).map(|n| format!("l{n}")).collect();
+        for log in ["l0", "l499", "l500", "l1200"] {
+            add_photo(&c, log, "d1").unwrap();
+            add_photo(&c, log, "d2").unwrap();
+        }
+        let asked: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let found = photos(&c, &asked).unwrap();
+        assert_eq!(found, ["l0", "l499", "l500", "l1200"].iter().flat_map(|l| [pair(l, "d1"), pair(l, "d2")]).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_links_go_with_the_log_the_document_or_the_item() {
+        let c = db();
+        insert_log(&c, &log("l1", "it1", None, "2026-03-10", 1)).unwrap();
+        insert_log(&c, &log("l2", "it1", None, "2026-03-11", 2)).unwrap();
+        insert_log(&c, &log("l3", "it2", None, "2026-03-12", 3)).unwrap();
+        for (log, document) in [("l1", "d1"), ("l1", "d2"), ("l2", "d2"), ("l3", "d3")] {
+            add_photo(&c, log, document).unwrap();
+        }
+        delete_document_rows(&c, "d2").unwrap();
+        assert_eq!(links(&c), [pair("l1", "d1"), pair("l3", "d3")], "a deleted document");
+        add_photo(&c, "l2", "d4").unwrap();
+        delete_log(&c, "l1").unwrap();
+        assert_eq!(links(&c), [pair("l3", "d3"), pair("l2", "d4")], "a deleted log");
+        delete_item_rows(&c, "it1").unwrap();
+        assert_eq!(links(&c), [pair("l3", "d3")], "a deleted item takes the links of its logs");
+    }
+
+    #[test]
+    fn sent_reminders_are_kept_once_and_pruned_by_age() {
+        let c = db();
+        assert!(sent_keys(&c).unwrap().is_empty());
+        mark_sent(&c, &["task:t1:2026-03-10:0".to_string(), "warranty:it1:2027-03-10:60".to_string()], 1_000).unwrap();
+        mark_sent(&c, &["task:t1:2026-03-10:0".to_string(), "task:t1:2026-03-10:1".to_string()], 5_000).unwrap();
+        assert_eq!(sent_keys(&c).unwrap().len(), 3);
+        assert_eq!(prune_sent(&c, 5_000).unwrap(), 2, "the first two were sent at 1000; sending one again did not renew it");
+        assert_eq!(sent_keys(&c).unwrap(), HashSet::from(["task:t1:2026-03-10:1".to_string()]));
+    }
+
+    #[test]
+    fn empty_until_something_is_saved() {
+        let c = db();
+        assert!(is_empty(&c).unwrap());
+        add_photo(&c, "l1", "d1").unwrap();
+        mark_sent(&c, &["k".to_string()], 1).unwrap();
+        assert!(is_empty(&c).unwrap(), "photos and reminders alone do not count");
+        insert_log(&c, &log("l1", "it1", None, "2026-03-10", 1)).unwrap();
+        assert!(!is_empty(&c).unwrap());
     }
 }

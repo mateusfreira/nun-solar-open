@@ -68,6 +68,17 @@
 /* The small forms ("done", add a task, record a maintenance) share the purchase form's grid. */
 .maint-inline-form { flex-basis: 100%; min-width: 0; }
 .maint-task .maint-inline-form { border-top: 1px dashed var(--border); padding-top: 10px; }
+/* Photos of a record: the field of the "done" and "record" forms, and the links in a history row. */
+.maint-file { font: inherit; font-size: 13px; color: var(--text-secondary); min-width: 0; max-width: 100%; }
+.maint-file::file-selector-button {
+  font: inherit; font-size: 13px; cursor: pointer; margin-right: 10px;
+  color: var(--text-primary); background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px;
+}
+.maint-file::file-selector-button:hover { background: var(--border); }
+.maint-log-photos { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.maint-photo { font-size: 13px; color: var(--accent-grid); overflow-wrap: anywhere; }
+/* A photo that could not be sent is said below the list: the form is closed by then. */
+.maint-block > .lib-error, .maint-page .maint-section > .lib-error { margin: 0; }
 .maint-suggestions { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .maint-suggestions .lib-muted { margin: 0; }
 .maint-suggestions .lib-chip { text-align: left; }
@@ -129,4 +140,7 @@
   .maint-filter { align-self: stretch; width: 100%; font-size: 16px; height: 44px; }
   .maint-item-link { flex-basis: 100%; }
   .maint-suggestions .lib-chip { border-radius: 12px; font-size: 14px; }
+  .maint-file { font-size: 14px; }
+  .maint-file::file-selector-button { font-size: 14px; padding: 10px 14px; }
+  .maint-photo { font-size: 14px; padding: 4px 0; }
 }

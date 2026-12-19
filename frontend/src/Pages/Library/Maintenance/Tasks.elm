@@ -1,23 +1,26 @@
-module Pages.Library.Maintenance.Tasks exposing (Context, Model, Msg, confirmed, historyBody, init, isConfirm, show, tasksBody, update, view)
+module Pages.Library.Maintenance.Tasks exposing (After, Context, Model, Msg, confirmed, historyBody, init, isConfirm, show, tasksBody, update, view)
 
 {-| The recurring tasks and the history: inside the "Maintenance and
 warranty" section of a Library item, and on the Maintenance page for the
 whole house (the same cards and forms; see `Context`). A task repeats every
 so many days; "Feito ✓" records that it was done (the server then counts
 the next date from that day) and the record shows in the history. A
-maintenance can also be recorded on its own. After every change the data is
+maintenance can also be recorded on its own. A record of an item can get
+photos: they are sent one by one after the record is saved, and are kept in
+the Library as documents of the item. After every change the data is
 loaded again, so the dates and the texts always come from the server.
 -}
 
 import Api
-import Html exposing (Html, button, div, form, h4, input, label, option, p, select, span, strong, text)
-import Html.Attributes as A exposing (attribute, class, disabled, selected, type_, value)
-import Html.Events exposing (onClick, onInput, onSubmit)
+import File exposing (File)
+import Html exposing (Html, a, button, div, form, h4, input, label, option, p, select, span, strong, text)
+import Html.Attributes as A exposing (attribute, class, disabled, href, selected, type_, value)
+import Html.Events exposing (on, onClick, onInput, onSubmit)
 import Html.Keyed as Keyed
 import Http
 import I18n
 import Json.Decode as D
-import Pages.Library.Maintenance.Helpers as H exposing (DoneForm, ItemRef, Log, LogForm, Task, TaskForm, Template)
+import Pages.Library.Maintenance.Helpers as H exposing (DoneForm, ItemRef, Log, LogForm, Photo, Task, TaskForm, Template)
 import Ports
 import Shared exposing (Shared, testid)
 
@@ -26,12 +29,35 @@ import Shared exposing (Shared, testid)
 of that Library item: everything is the item's, and a new task gets the
 suggestions of its category. Without, on the Maintenance page: every card
 and row says whose it is, and the forms ask (an item of `items`, or the
-whole house).
+whole house). `storageOk` is whether the Library can keep files now:
+without it no record takes photos.
 -}
 type alias Context =
     { item : Maybe { id : String, category : String }
     , items : List ItemRef
+    , storageOk : Bool
     }
+
+
+{-| What the caller does after a message: load the data again, and the
+item's documents too when photos were added to them.
+-}
+type alias After =
+    { reload : Bool, documents : Bool }
+
+
+{-| The two forms that take photos.
+-}
+type PhotoForm
+    = OfDone
+    | OfLog
+
+
+{-| The photos of a saved record (its log has this id) that are still to be
+sent after the one on its way, and whether one before could not be sent.
+-}
+type alias Sending =
+    { logId : String, rest : List File, failed : Bool }
 
 
 type alias Model =
@@ -47,6 +73,10 @@ type alias Model =
     , doneError : Maybe String
     , taskError : Maybe String
     , logError : Maybe String
+    , doneFiles : List File -- the photos chosen in the "done" form
+    , logFiles : List File
+    , sending : Maybe Sending -- the record is saved and its photos are on their way
+    , photoFailed : Maybe PhotoForm -- the last record was saved, but not every photo of it
     }
 
 
@@ -64,6 +94,10 @@ init =
     , doneError = Nothing
     , taskError = Nothing
     , logError = Nothing
+    , doneFiles = []
+    , logFiles = []
+    , sending = Nothing
+    , photoFailed = Nothing
     }
 
 
@@ -105,7 +139,7 @@ type Msg
     | EditDone DoneField String
     | SubmitDone
     | CancelDone
-    | DoneSaved (Result Http.Error ())
+    | DoneSaved (Result Http.Error String)
     | OpenAdd
     | GotTemplates String (Result Http.Error (List Template))
     | PickTemplate Bool Template
@@ -117,7 +151,9 @@ type Msg
     | EditLog LogField String
     | SubmitLog
     | CancelLog
-    | LogSaved (Result Http.Error ())
+    | LogSaved (Result Http.Error String)
+    | PickPhotos PhotoForm (List File)
+    | PhotoSent PhotoForm (Result Http.Error ())
     | AskDelete String String
     | Confirmed String
     | Deleted (Result Http.Error ())
@@ -153,10 +189,79 @@ nothing =
     D.succeed ()
 
 
-{-| The `Bool` asks for the data to be loaded again.
+nothingToDo : After
+nothingToDo =
+    { reload = False, documents = False }
+
+
+reload : After
+reload =
+    { reload = True, documents = False }
+
+
+{-| A form is not opened or closed while the photos of a saved record are still being sent.
 -}
-update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
+waitsForPhotos : Msg -> Bool
+waitsForPhotos msg =
+    case msg of
+        OpenDone _ ->
+            True
+
+        CancelDone ->
+            True
+
+        OpenLog ->
+            True
+
+        CancelLog ->
+            True
+
+        _ ->
+            False
+
+
+{-| The record is saved (its log has this id): its photos are sent one
+after the other, in the order they were chosen; with none to send, that is all.
+-}
+saved : PhotoForm -> String -> List File -> Model -> ( Model, Cmd Msg, After )
+saved photoForm logId files model =
+    case files of
+        [] ->
+            ( closed photoForm { model | saving = False }, Cmd.none, reload )
+
+        first :: rest ->
+            ( { model | sending = Just { logId = logId, rest = rest, failed = False } }, sendPhoto photoForm logId first, nothingToDo )
+
+
+sendPhoto : PhotoForm -> String -> File -> Cmd Msg
+sendPhoto photoForm logId file =
+    Api.request "POST" (H.photoUploadUrl logId (File.name file)) (Http.fileBody file) nothing (PhotoSent photoForm)
+
+
+{-| The form is closed and what was chosen in it forgotten.
+-}
+closed : PhotoForm -> Model -> Model
+closed photoForm model =
+    case photoForm of
+        OfDone ->
+            { model | done = Nothing, doneFiles = [] }
+
+        OfLog ->
+            { model | logging = Nothing, logFiles = [] }
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, After )
 update ctx msg model =
+    case ( model.sending, waitsForPhotos msg ) of
+        ( Just _, True ) ->
+            ( model, Cmd.none, nothingToDo )
+
+        _ ->
+            updateReady ctx msg model
+
+
+updateReady : Context -> Msg -> Model -> ( Model, Cmd Msg, After )
+updateReady ctx msg model =
     let
         -- A new task or record is the section's item's; on the page, the whole house's until another is chosen.
         itemId =
@@ -164,7 +269,7 @@ update ctx msg model =
     in
     case msg of
         OpenDone taskId ->
-            ( { model | done = Just ( taskId, { date = model.today, notes = "", cost = "" } ), doneError = Nothing }, Cmd.none, False )
+            ( { model | done = Just ( taskId, { date = model.today, notes = "", cost = "" } ), doneError = Nothing, doneFiles = [], photoFailed = Nothing }, Cmd.none, nothingToDo )
 
         EditDone field v ->
             ( { model
@@ -187,35 +292,51 @@ update ctx msg model =
                 , doneError = Nothing
               }
             , Cmd.none
-            , False
+            , nothingToDo
             )
 
         SubmitDone ->
             case ( model.done, model.saving ) of
                 ( Just ( taskId, f ), False ) ->
                     ( { model | saving = True, doneError = Nothing }
-                    , Api.sendJson "POST" ("/api/maintenance/tasks/" ++ taskId ++ "/done") (H.encodeDone f) nothing DoneSaved
-                    , False
+                    , Api.sendJson "POST" ("/api/maintenance/tasks/" ++ taskId ++ "/done") (H.encodeDone f) (D.at [ "log", "id" ] D.string) DoneSaved
+                    , nothingToDo
                     )
 
                 _ ->
-                    ( model, Cmd.none, False )
+                    ( model, Cmd.none, nothingToDo )
 
         CancelDone ->
-            ( { model | done = Nothing, doneError = Nothing }, Cmd.none, False )
+            ( closed OfDone { model | doneError = Nothing }, Cmd.none, nothingToDo )
 
-        DoneSaved (Ok _) ->
-            ( { model | saving = False, done = Nothing }, Cmd.none, True )
+        DoneSaved (Ok logId) ->
+            let
+                -- The record is of the task's item, or of the whole house.
+                whose =
+                    model.done
+                        |> Maybe.andThen (\( taskId, _ ) -> List.filter (\task -> task.id == taskId) model.tasks |> List.head)
+                        |> Maybe.andThen .itemId
+                        |> Maybe.withDefault ""
+            in
+            saved OfDone
+                logId
+                (if H.takesPhotos ctx.storageOk whose then
+                    model.doneFiles
+
+                 else
+                    []
+                )
+                model
 
         DoneSaved (Err e) ->
-            ( { model | saving = False, doneError = Just (Api.errorMessage e) }, Cmd.none, False )
+            ( { model | saving = False, doneError = Just (Api.errorMessage e) }, Cmd.none, nothingToDo )
 
         OpenAdd ->
             let
                 empty =
                     H.emptyTaskForm
             in
-            ( { model | adding = Just { empty | itemId = itemId }, taskError = Nothing }
+            ( { model | adding = Just { empty | itemId = itemId }, taskError = Nothing, photoFailed = Nothing }
             , case ctx.item of
                 Just { category } ->
                     if Maybe.map Tuple.first model.templates == Just category then
@@ -226,18 +347,18 @@ update ctx msg model =
 
                 Nothing ->
                     Cmd.none
-            , False
+            , nothingToDo
             )
 
         GotTemplates forCategory (Ok templates) ->
-            ( { model | templates = Just ( forCategory, templates ) }, Cmd.none, False )
+            ( { model | templates = Just ( forCategory, templates ) }, Cmd.none, nothingToDo )
 
         GotTemplates _ (Err _) ->
             -- The suggestions are a convenience: without them the form still works.
-            ( model, Cmd.none, False )
+            ( model, Cmd.none, nothingToDo )
 
         PickTemplate portuguese template ->
-            ( { model | adding = Maybe.map (H.applyTemplate portuguese template) model.adding, taskError = Nothing }, Cmd.none, False )
+            ( { model | adding = Maybe.map (H.applyTemplate portuguese template) model.adding, taskError = Nothing }, Cmd.none, nothingToDo )
 
         EditTask field v ->
             ( { model
@@ -261,7 +382,7 @@ update ctx msg model =
                 , taskError = Nothing
               }
             , Cmd.none
-            , False
+            , nothingToDo
             )
 
         SubmitTask ->
@@ -269,23 +390,26 @@ update ctx msg model =
                 ( Just f, False ) ->
                     ( { model | saving = True, taskError = Nothing }
                     , Api.sendJson "POST" "/api/maintenance/tasks" (H.encodeTask f) nothing TaskSaved
-                    , False
+                    , nothingToDo
                     )
 
                 _ ->
-                    ( model, Cmd.none, False )
+                    ( model, Cmd.none, nothingToDo )
 
         CancelAdd ->
-            ( { model | adding = Nothing, taskError = Nothing }, Cmd.none, False )
+            ( { model | adding = Nothing, taskError = Nothing }, Cmd.none, nothingToDo )
 
         TaskSaved (Ok _) ->
-            ( { model | saving = False, adding = Nothing }, Cmd.none, True )
+            ( { model | saving = False, adding = Nothing }, Cmd.none, reload )
 
         TaskSaved (Err e) ->
-            ( { model | saving = False, taskError = Just (Api.errorMessage e) }, Cmd.none, False )
+            ( { model | saving = False, taskError = Just (Api.errorMessage e) }, Cmd.none, nothingToDo )
 
         OpenLog ->
-            ( { model | logging = Just { itemId = itemId, date = model.today, what = "", notes = "", cost = "" }, logError = Nothing }, Cmd.none, False )
+            ( { model | logging = Just { itemId = itemId, date = model.today, what = "", notes = "", cost = "" }, logError = Nothing, logFiles = [], photoFailed = Nothing }
+            , Cmd.none
+            , nothingToDo
+            )
 
         EditLog field v ->
             ( { model
@@ -310,50 +434,103 @@ update ctx msg model =
                                         { f | cost = v }
                             )
                 , logError = Nothing
+
+                -- A record of the whole house takes no photos: the ones chosen for an item are dropped.
+                , logFiles =
+                    if field == LogItem && v == "" then
+                        []
+
+                    else
+                        model.logFiles
               }
             , Cmd.none
-            , False
+            , nothingToDo
             )
 
         SubmitLog ->
             case ( model.logging, model.saving ) of
                 ( Just f, False ) ->
                     ( { model | saving = True, logError = Nothing }
-                    , Api.sendJson "POST" "/api/maintenance/logs" (H.encodeLog f) nothing LogSaved
-                    , False
+                    , Api.sendJson "POST" "/api/maintenance/logs" (H.encodeLog f) (D.field "id" D.string) LogSaved
+                    , nothingToDo
                     )
 
                 _ ->
-                    ( model, Cmd.none, False )
+                    ( model, Cmd.none, nothingToDo )
 
         CancelLog ->
-            ( { model | logging = Nothing, logError = Nothing }, Cmd.none, False )
+            ( closed OfLog { model | logError = Nothing }, Cmd.none, nothingToDo )
 
-        LogSaved (Ok _) ->
-            ( { model | saving = False, logging = Nothing }, Cmd.none, True )
+        LogSaved (Ok logId) ->
+            saved OfLog
+                logId
+                (if H.takesPhotos ctx.storageOk (model.logging |> Maybe.map .itemId |> Maybe.withDefault "") then
+                    model.logFiles
+
+                 else
+                    []
+                )
+                model
 
         LogSaved (Err e) ->
-            ( { model | saving = False, logError = Just (Api.errorMessage e) }, Cmd.none, False )
+            ( { model | saving = False, logError = Just (Api.errorMessage e) }, Cmd.none, nothingToDo )
 
         AskDelete key question ->
-            ( model, Ports.confirmDialog ( key, question ), False )
+            ( model, Ports.confirmDialog ( key, question ), nothingToDo )
 
         Confirmed key ->
             if String.startsWith taskKey key then
-                ( model, Api.request "DELETE" ("/api/maintenance/tasks/" ++ String.dropLeft (String.length taskKey) key) Http.emptyBody nothing Deleted, False )
+                ( model, Api.request "DELETE" ("/api/maintenance/tasks/" ++ String.dropLeft (String.length taskKey) key) Http.emptyBody nothing Deleted, nothingToDo )
 
             else if String.startsWith logKey key then
-                ( model, Api.request "DELETE" ("/api/maintenance/logs/" ++ String.dropLeft (String.length logKey) key) Http.emptyBody nothing Deleted, False )
+                ( model, Api.request "DELETE" ("/api/maintenance/logs/" ++ String.dropLeft (String.length logKey) key) Http.emptyBody nothing Deleted, nothingToDo )
 
             else
-                ( model, Cmd.none, False )
+                ( model, Cmd.none, nothingToDo )
 
         Deleted _ ->
             -- Also after an error (it may be gone already): the list then shows what the server holds.
-            ( model, Cmd.none, True )
+            ( model, Cmd.none, reload )
 
         SetFilter v ->
-            ( { model | filter = v }, Cmd.none, False )
+            ( { model | filter = v }, Cmd.none, nothingToDo )
+
+        PickPhotos OfDone files ->
+            ( { model | doneFiles = files }, Cmd.none, nothingToDo )
+
+        PickPhotos OfLog files ->
+            ( { model | logFiles = files }, Cmd.none, nothingToDo )
+
+        PhotoSent photoForm result ->
+            case model.sending of
+                Just sending ->
+                    let
+                        failed =
+                            sending.failed || Result.toMaybe result == Nothing
+                    in
+                    case sending.rest of
+                        next :: rest ->
+                            ( { model | sending = Just { sending | rest = rest, failed = failed } }, sendPhoto photoForm sending.logId next, nothingToDo )
+
+                        [] ->
+                            -- The last one: the record is there whatever happened to its photos, so the form is done.
+                            ( closed photoForm
+                                { model
+                                    | saving = False
+                                    , sending = Nothing
+                                    , photoFailed =
+                                        if failed then
+                                            Just photoForm
+
+                                        else
+                                            Nothing
+                                }
+                            , Cmd.none
+                            , { reload = True, documents = True }
+                            )
+
+                Nothing ->
+                    ( model, Cmd.none, nothingToDo )
 
 
 
@@ -431,6 +608,36 @@ owner shared ctx itemName =
             [ span [ class "maint-owner" ] [ text (H.ownerName (Shared.t shared) itemName) ] ]
 
 
+{-| The field of the "done" and "record" forms that takes the photos.
+-}
+photosField : Shared -> PhotoForm -> String -> Html Msg
+photosField shared photoForm id =
+    label [ class "maint-form-wide" ]
+        [ text (Shared.t shared "maintenance.photos.add")
+        , input
+            [ type_ "file"
+            , A.multiple True
+            , A.accept "image/png,image/jpeg,image/webp"
+            , class "maint-file"
+            , testid id
+            , on "change" (D.at [ "target", "files" ] (D.list File.decoder) |> D.map (PickPhotos photoForm))
+            ]
+            []
+        ]
+
+
+{-| The record of a form was saved but not every photo of it: said where
+the form was (it is closed: the record is in the history).
+-}
+photoFailure : Shared -> Model -> PhotoForm -> String -> List (Html Msg)
+photoFailure shared model photoForm id =
+    if model.photoFailed == Just photoForm then
+        failure id (Just (Shared.t shared "maintenance.photos.failed"))
+
+    else
+        []
+
+
 failure : String -> Maybe String -> List (Html Msg)
 failure id error =
     case error of
@@ -457,18 +664,20 @@ tasksBody shared ctx model =
                 Nothing ->
                     ( "maint-page-tasks-empty", "maintenance.page.tasksEmpty" )
     in
-    [ if List.isEmpty model.tasks then
+    (if List.isEmpty model.tasks then
         p [ class "lib-muted", testid emptyId ] [ text (t emptyKey) ]
 
-      else
+     else
         Keyed.node "div" [ class "maint-tasks" ] (List.map (\task -> ( task.id, viewTask shared ctx model task )) model.tasks)
-    , case model.adding of
-        Just f ->
-            viewAdd shared ctx model f
+    )
+        :: photoFailure shared model OfDone "maint-done-error"
+        ++ [ case model.adding of
+                Just f ->
+                    viewAdd shared ctx model f
 
-        Nothing ->
-            button [ type_ "button", class "dm-btn maint-add", onClick OpenAdd, testid "maint-task-add" ] [ text (t "maintenance.tasks.add") ]
-    ]
+                Nothing ->
+                    button [ type_ "button", class "dm-btn maint-add", onClick OpenAdd, testid "maint-task-add" ] [ text (t "maintenance.tasks.add") ]
+           ]
 
 
 viewTask : Shared -> Context -> Model -> Task -> Html Msg
@@ -513,7 +722,7 @@ viewTask shared ctx model task =
             ++ (case model.done of
                     Just ( id, f ) ->
                         if id == task.id then
-                            [ viewDone shared model f ]
+                            [ viewDone shared ctx model task f ]
 
                         else
                             []
@@ -524,19 +733,27 @@ viewTask shared ctx model task =
         )
 
 
-viewDone : Shared -> Model -> DoneForm -> Html Msg
-viewDone shared model f =
+viewDone : Shared -> Context -> Model -> Task -> DoneForm -> Html Msg
+viewDone shared ctx model task f =
     let
         t =
             Shared.t shared
+
+        photos =
+            if H.takesPhotos ctx.storageOk (Maybe.withDefault "" task.itemId) then
+                [ photosField shared OfDone "maint-done-photos" ]
+
+            else
+                []
     in
     form [ class "maint-form maint-inline-form", onSubmit SubmitDone, testid "maint-done-form" ]
         ([ dayField (t "maintenance.tasks.done") model.today (EditDone DoneDate) f.date "maint-done-date"
          , labelled (t "maintenance.done.notes") (EditDone DoneNotes) f.notes [ type_ "text", testid "maint-done-notes" ]
          , labelled (t "maintenance.done.cost") (EditDone DoneCost) f.cost [ type_ "number", A.step "0.01", A.min "0", testid "maint-done-cost" ]
-         , actions shared model.saving { save = "maintenance.done.save", saveId = "maint-done-save", cancel = CancelDone, cancelId = "maint-done-cancel" }
          ]
-            ++ failure "maint-done-error" model.doneError
+            ++ photos
+            ++ actions shared model.saving { save = "maintenance.done.save", saveId = "maint-done-save", cancel = CancelDone, cancelId = "maint-done-cancel" }
+            :: failure "maint-done-error" model.doneError
         )
 
 
@@ -625,7 +842,9 @@ historyBody shared ctx model =
 
              else
                 Keyed.node "div" [ class "maint-logs" ] (List.map (\entry -> ( entry.id, viewLog shared ctx entry )) logs)
-           , case model.logging of
+           ]
+        ++ photoFailure shared model OfLog "maint-log-error"
+        ++ [ case model.logging of
                 Just f ->
                     viewLogForm shared ctx model f
 
@@ -651,6 +870,12 @@ viewLog shared ctx log =
                     else
                         [ span [ class "lib-muted" ] [ text log.notes ] ]
                    )
+                ++ (if List.isEmpty log.photos then
+                        []
+
+                    else
+                        [ div [ class "maint-log-photos" ] (List.map viewPhoto log.photos) ]
+                   )
             )
          ]
             ++ (case log.cost of
@@ -671,6 +896,13 @@ viewLog shared ctx log =
         )
 
 
+{-| A photo of a record: its file name, which opens the Library's download of the document.
+-}
+viewPhoto : Photo -> Html Msg
+viewPhoto photo =
+    a [ class "maint-photo", href (H.photoFileUrl photo.documentId), A.download photo.title, testid ("maint-log-photo-" ++ photo.documentId) ] [ text photo.title ]
+
+
 viewLogForm : Shared -> Context -> Model -> LogForm -> Html Msg
 viewLogForm shared ctx model f =
     let
@@ -684,6 +916,13 @@ viewLogForm shared ctx model f =
 
                 Nothing ->
                     [ itemSelect shared ctx "maint-log-item" (EditLog LogItem) f.itemId ]
+
+        photos =
+            if H.takesPhotos ctx.storageOk f.itemId then
+                [ photosField shared OfLog "maint-log-photos" ]
+
+            else
+                []
     in
     form [ class "maint-form maint-inline-form", onSubmit SubmitLog, testid "maint-log-form" ]
         (whose
@@ -691,7 +930,8 @@ viewLogForm shared ctx model f =
                , labelled (t "maintenance.history.field.what") (EditLog LogWhat) f.what [ type_ "text", testid "maint-log-what" ]
                , labelled (t "maintenance.done.notes") (EditLog LogNotes) f.notes [ type_ "text", testid "maint-log-notes" ]
                , labelled (t "maintenance.done.cost") (EditLog LogCost) f.cost [ type_ "number", A.step "0.01", A.min "0", testid "maint-log-cost" ]
-               , actions shared model.saving { save = "maintenance.done.save", saveId = "maint-log-save", cancel = CancelLog, cancelId = "maint-log-cancel" }
                ]
-            ++ failure "maint-log-error" model.logError
+            ++ photos
+            ++ actions shared model.saving { save = "maintenance.done.save", saveId = "maint-log-save", cancel = CancelLog, cancelId = "maint-log-cancel" }
+            :: failure "maint-log-error" model.logError
         )
