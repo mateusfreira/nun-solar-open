@@ -16,9 +16,11 @@
         <key>RS485_BAUD</key>
         <string>9600</string>
         <!-- Power-cycle the adapter's hub port (Realtek 0bda:5411 hub 20-5, port 1) after 5 min
-             without an answer. uhubctl is built from source in ~/src/uhubctl (no brew, no sudo). -->
+             without an answer. uhubctl is built from source in ~/src/uhubctl (no brew, no sudo).
+             The hub is picked by model (0bda:5411), not by location: plugging it into
+             another Mac port changes the location (20-5 became 20-1 on 2026-12-18). -->
         <key>RS485_HEAL_CMD</key>
-        <string>/Users/mateus/src/uhubctl/uhubctl -l 20-5 -p 1 -a cycle -d 5</string>
+        <string>/Users/mateus/src/uhubctl/uhubctl -n 0bda:5411 -p 1 -a cycle -d 5</string>
         <key>RS485_HEAL_AFTER</key>
         <string>300</string>
         <key>RS485_HEAL_MAX</key>
