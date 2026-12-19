@@ -436,7 +436,7 @@ viewForm shared model =
         field key fld v attrs =
             label [] [ text (t key), input (attrs ++ [ class "dm-input", value v, onInput (Edit fld) ]) [] ]
     in
-    form [ class "maint-form", onSubmit Submit, testid "maint-ownership-form" ]
+    form [ class "maint-form maint-ownership-form", onSubmit Submit, testid "maint-ownership-form" ]
         ([ field "maintenance.ownership.purchasedAt" PurchasedAt f.purchasedAt [ type_ "date", testid "maint-field-purchased-at" ]
          , field "maintenance.ownership.store" Store f.store [ type_ "text", testid "maint-field-store" ]
          , field "maintenance.ownership.price" Price f.price [ type_ "number", A.step "0.01", A.min "0", testid "maint-field-price" ]

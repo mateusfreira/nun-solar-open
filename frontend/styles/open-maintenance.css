@@ -10,11 +10,12 @@
 .maint-warranty strong { font-size: 16px; }
 .maint-warranty .lib-muted { margin: 0; }
 
+/* The explanation on a line of its own, the buttons side by side below it. */
 .maint-receipt {
-  display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   border: 1px dashed var(--border); border-radius: 10px; padding: 12px 14px;
 }
-.maint-receipt > .lib-muted { flex: 1 1 260px; margin: 0; min-width: 0; }
+.maint-receipt > .lib-muted { flex: 1 1 100%; margin: 0; min-width: 0; }
 /* The button is a label wrapping the hidden file input. */
 .maint-receipt label.dm-btn { cursor: pointer; text-align: center; }
 .maint-receipt label.dm-btn.is-disabled { opacity: .5; cursor: not-allowed; }
@@ -44,6 +45,14 @@
 .maint-form .dm-input { width: 100%; min-width: 0; box-sizing: border-box; height: 38px; }
 .maint-form-actions { display: flex; align-items: center; gap: 12px; min-height: 38px; }
 .maint-form-wide { grid-column: 1 / -1; }
+/* The purchase form: Save on a row of its own; on a wide screen the day and the store share
+   the first row and the price, the months and the end date the second. */
+.maint-ownership-form > .maint-form-actions { grid-column: 1 / -1; }
+@media (min-width: 901px) {
+  .maint-ownership-form { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .maint-ownership-form > label { grid-column: span 2; }
+  .maint-ownership-form > label:nth-of-type(-n+2) { grid-column: span 3; }
+}
 .maint-saved { color: var(--accent-battery); font-size: 13px; }
 
 /* Tasks and history, below the purchase form. */
