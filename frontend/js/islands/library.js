@@ -3,10 +3,11 @@
 //   library.upload {itemId, docKind, files, input} → uploadStart / uploadProgress / uploadDone per file, then uploadsFinished
 //   library.prompt {id, text, value}               → promptAnswer {id, value|null}
 
-/** Raw file body (no multipart) with upload progress, like the original client. */
-function uploadOne(itemId, docKind, file, onProgress) {
+/** Raw file body (no multipart) with upload progress, like the original client. Without a title the server uses the file name. */
+export function uploadOne(itemId, docKind, file, onProgress, title) {
   return new Promise((resolve, reject) => {
     const q = new URLSearchParams({ filename: file.name, kind: docKind || 'manual' });
+    if (title) q.set('title', title);
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/library/items/${encodeURIComponent(itemId)}/documents?${q}`);
     xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');

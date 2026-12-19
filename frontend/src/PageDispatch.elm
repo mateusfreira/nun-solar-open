@@ -15,6 +15,7 @@ import Pages.GettingStarted
 import Pages.Devices
 import Pages.AddDevice
 import Pages.Library
+import Pages.Maintenance
 import Pages.Cameras
 import Pages.Payback
 import Pages.Rules
@@ -37,6 +38,7 @@ type PageModel
     | DevicesPage Pages.Devices.Model
     | AddDevicePage Pages.AddDevice.Model
     | LibraryPage Pages.Library.Model
+    | MaintenancePage Pages.Maintenance.Model
     | CamerasPage Pages.Cameras.Model
     | PaybackPage Pages.Payback.Model
     | RulesPage Pages.Rules.Model
@@ -57,6 +59,7 @@ type PageMsg
     | DevicesMsg Pages.Devices.Msg
     | AddDeviceMsg Pages.AddDevice.Msg
     | LibraryMsg Pages.Library.Msg
+    | MaintenanceMsg Pages.Maintenance.Msg
     | CamerasMsg Pages.Cameras.Msg
     | PaybackMsg Pages.Payback.Msg
     | RulesMsg Pages.Rules.Msg
@@ -104,6 +107,9 @@ initPage shared isTv tab =
 
             Library ->
                 Pages.Library.init shared |> Tuple.mapBoth LibraryPage (Cmd.map LibraryMsg)
+
+            Maintenance ->
+                Pages.Maintenance.init shared |> Tuple.mapBoth MaintenancePage (Cmd.map MaintenanceMsg)
 
             Cameras ->
                 Pages.Cameras.init shared |> Tuple.mapBoth CamerasPage (Cmd.map CamerasMsg)
@@ -156,6 +162,9 @@ updatePage shared msg page =
 
         ( LibraryMsg m, LibraryPage pm ) ->
             Pages.Library.update shared m pm |> wrap3 LibraryPage LibraryMsg
+
+        ( MaintenanceMsg m, MaintenancePage pm ) ->
+            Pages.Maintenance.update shared m pm |> wrap3 MaintenancePage MaintenanceMsg
 
         ( CamerasMsg m, CamerasPage pm ) ->
             Pages.Cameras.update shared m pm |> wrap3 CamerasPage CamerasMsg
@@ -220,6 +229,9 @@ viewPage shared page =
         LibraryPage m ->
             Html.map LibraryMsg (Pages.Library.view shared m)
 
+        MaintenancePage m ->
+            Html.map MaintenanceMsg (Pages.Maintenance.view shared m)
+
         CamerasPage m ->
             Html.map CamerasMsg (Pages.Cameras.view shared m)
 
@@ -275,6 +287,9 @@ subsPage shared page =
         LibraryPage m ->
             Sub.map LibraryMsg (Pages.Library.subscriptions shared m)
 
+        MaintenancePage m ->
+            Sub.map MaintenanceMsg (Pages.Maintenance.subscriptions shared m)
+
         CamerasPage m ->
             Sub.map CamerasMsg (Pages.Cameras.subscriptions shared m)
 
@@ -329,6 +344,9 @@ eventPage e page =
 
         LibraryPage _ ->
             Pages.Library.onEvent e |> Maybe.map LibraryMsg
+
+        MaintenancePage _ ->
+            Pages.Maintenance.onEvent e |> Maybe.map MaintenanceMsg
 
         CamerasPage _ ->
             Pages.Cameras.onEvent e |> Maybe.map CamerasMsg

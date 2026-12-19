@@ -15,6 +15,7 @@ import Http
 import Json.Decode as D
 import Json.Encode as E
 import Pages.Library.Helpers as H exposing (SnippetPart(..))
+import Pages.Library.Maintenance as Maintenance
 import Ports
 import Shared exposing (Effect(..), Event, Shared, testid)
 import Time
@@ -153,6 +154,7 @@ type alias Model =
     , error : Maybe String
     , ask : Ask
     , detail : Detail
+    , maintenance : Maintenance.Model
     }
 
 
@@ -337,12 +339,13 @@ init shared =
             , elapsed = 0
             }
       , detail = emptyDetail
+      , maintenance = Maintenance.init
       }
     , Cmd.batch
         ([ reload, loadStatus ]
             ++ (case openId of
                     Just i ->
-                        [ loadItem i ]
+                        [ openItem i ]
 
                     Nothing ->
                         []
@@ -377,6 +380,13 @@ loadStatus =
 loadItem : String -> Cmd Msg
 loadItem itemId =
     Api.getJson ("/api/library/items/" ++ itemId) itemDecoder GotItem
+
+
+{-| The item and its "Maintenance and warranty" section, which loads its own data.
+-}
+openItem : String -> Cmd Msg
+openItem itemId =
+    Cmd.batch [ loadItem itemId, Cmd.map MaintenanceMsg (Maintenance.load itemId) ]
 
 
 
@@ -428,6 +438,7 @@ type Msg
     | Files D.Value D.Value
     | Confirmed ( String, Bool )
     | FromJs D.Value
+    | MaintenanceMsg Maintenance.Msg
 
 
 setField : FormField -> String -> ItemForm -> ItemForm
@@ -533,7 +544,7 @@ update shared msg model =
             )
 
         Created (Ok item) ->
-            ( { model | adding = False, addForm = emptyForm, openId = Just item.id, detail = emptyDetail }, Cmd.batch [ reload, loadItem item.id ], [] )
+            ( { model | adding = False, addForm = emptyForm, openId = Just item.id, detail = emptyDetail, maintenance = Maintenance.init }, Cmd.batch [ reload, openItem item.id ], [] )
 
         Created (Err e) ->
             let
@@ -547,7 +558,7 @@ update shared msg model =
                 ( { model | error = Just (Api.errorMessage e) }, Cmd.none, [] )
 
         Open itemId ->
-            ( { model | openId = Just itemId, detail = emptyDetail }, loadItem itemId, [] )
+            ( { model | openId = Just itemId, detail = emptyDetail, maintenance = Maintenance.init }, openItem itemId, [] )
 
         Back ->
             ( { model | openId = Nothing, detail = emptyDetail }, reload, clearItemParam shared )
@@ -750,6 +761,9 @@ update shared msg model =
             else if String.startsWith "library-doc:" key then
                 ( model, Api.request "DELETE" ("/api/library/documents/" ++ String.dropLeft 12 key) Http.emptyBody noBody Done, [] )
 
+            else if Maintenance.isConfirm key then
+                updateMaintenance (Maintenance.confirmed key) model
+
             else
                 ( model, Cmd.none, [] )
 
@@ -763,7 +777,8 @@ update shared msg model =
             ( model, Api.request "POST" ("/api/library/documents/" ++ doc.id ++ "/reindex") Http.emptyBody noBody Done, [] )
 
         Done _ ->
-            ( model, reloadOpen model, [] )
+            -- A document can be a photo of a maintenance record: the history shows its name.
+            ( model, Cmd.batch [ reloadOpen model, model.openId |> Maybe.map (Maintenance.refresh >> Cmd.map MaintenanceMsg) |> Maybe.withDefault Cmd.none ], [] )
 
         SetKind k ->
             ( withDetail { detail | kind = k }, Cmd.none, [] )
@@ -783,7 +798,44 @@ update shared msg model =
                     ( model, Cmd.none, [] )
 
         FromJs v ->
-            fromJs v model
+            if Maintenance.isMessage v then
+                updateMaintenance (Maintenance.fromJs v) model
+
+            else
+                fromJs v model
+
+        MaintenanceMsg m ->
+            updateMaintenance m model
+
+
+updateMaintenance : Maintenance.Msg -> Model -> ( Model, Cmd Msg, List Effect )
+updateMaintenance msg model =
+    case model.openId of
+        Just itemId ->
+            let
+                storageOk =
+                    model.status |> Maybe.map .ok |> Maybe.withDefault False
+
+                category =
+                    model.detail.item |> Maybe.map .category |> Maybe.withDefault ""
+
+                ( maintenance, cmd, docsChanged ) =
+                    Maintenance.update { itemId = itemId, category = category, storageOk = storageOk } msg model.maintenance
+            in
+            ( { model | maintenance = maintenance }
+            , Cmd.batch
+                [ Cmd.map MaintenanceMsg cmd
+                , if docsChanged then
+                    loadItem itemId
+
+                  else
+                    Cmd.none
+                ]
+            , []
+            )
+
+        Nothing ->
+            ( model, Cmd.none, [] )
 
 
 fromJs : D.Value -> Model -> ( Model, Cmd Msg, List Effect )
@@ -1561,6 +1613,7 @@ viewDetail shared model =
                                             []
                                    )
                             )
+                       , Html.map MaintenanceMsg (Maintenance.view shared item storageOk model.maintenance)
                        , viewCodes shared item
                        ]
                 )

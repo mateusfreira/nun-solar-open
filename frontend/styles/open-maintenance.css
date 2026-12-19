@@ -1,0 +1,155 @@
+/* "Maintenance and warranty" section of a Library item (Pages/Library/Maintenance.elm)
+   and the Maintenance page. Uses the Library's theme tokens, pills and inputs. */
+.maint-section {
+  display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 18px 0;
+  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px;
+}
+.lib-root .maint-section h3 { margin: 0; }
+
+.maint-warranty { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.maint-warranty strong { font-size: 16px; }
+.maint-warranty .lib-muted { margin: 0; }
+
+/* The explanation on a line of its own, the buttons side by side below it. */
+.maint-receipt {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  border: 1px dashed var(--border); border-radius: 10px; padding: 12px 14px;
+}
+.maint-receipt > .lib-muted { flex: 1 1 100%; margin: 0; min-width: 0; }
+/* The button is a label wrapping the hidden file input. */
+.maint-receipt label.dm-btn { cursor: pointer; text-align: center; }
+.maint-receipt label.dm-btn.is-disabled { opacity: .5; cursor: not-allowed; }
+.maint-receipt-status, .maint-receipt .lib-error { flex-basis: 100%; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.maint-receipt-status { color: var(--accent-battery); }
+.maint-receipt-status.is-busy { color: var(--accent-grid); }
+
+/* "Choose from the catalog": one button per model of the item's category. */
+.maint-receipt button.dm-btn { text-align: center; }
+.maint-catalog-list {
+  flex-basis: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px;
+  max-height: 330px; overflow-y: auto; padding: 2px;
+}
+.maint-catalog-option {
+  display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--text-secondary);
+  background: var(--bg-primary); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
+}
+.maint-catalog-option:hover, .maint-catalog-option:focus-visible { border-color: var(--accent-grid); }
+.maint-catalog-option strong { color: var(--text-primary); font-size: 14px; }
+.maint-catalog-option strong, .maint-catalog-option span { overflow-wrap: anywhere; }
+.maint-catalog-option .lib-muted { margin: 0; font-size: 12px; }
+
+.maint-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; align-items: end; }
+.maint-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-secondary); min-width: 0; }
+/* One height for every input: a date input is otherwise a few pixels taller and its label sits higher. */
+.maint-form .dm-input { width: 100%; min-width: 0; box-sizing: border-box; height: 38px; }
+.maint-form-actions { display: flex; align-items: center; gap: 12px; min-height: 38px; }
+.maint-form-wide { grid-column: 1 / -1; }
+/* The purchase form: Save on a row of its own; on a wide screen the day and the store share
+   the first row and the price, the months and the end date the second. */
+.maint-ownership-form > .maint-form-actions { grid-column: 1 / -1; }
+@media (min-width: 901px) {
+  .maint-ownership-form { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .maint-ownership-form > label { grid-column: span 2; }
+  .maint-ownership-form > label:nth-of-type(-n+2) { grid-column: span 3; }
+}
+.maint-saved { color: var(--accent-battery); font-size: 13px; }
+
+/* Tasks and history, below the purchase form. */
+.maint-block { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px; min-width: 0; }
+.lib-root .maint-block h4 { margin: 0; }
+.maint-block > .lib-muted { margin: 0; }
+.maint-add { align-self: flex-start; }
+.maint-tasks, .maint-logs { display: flex; flex-direction: column; gap: 8px; }
+.maint-task, .maint-log {
+  display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0;
+  background: var(--bg-primary); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+}
+.maint-task.is-inactive { opacity: .6; }
+.maint-task-main, .maint-log-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.maint-task-main strong, .maint-log-main strong, .maint-log-main .lib-muted { overflow-wrap: anywhere; }
+.maint-task-meta { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.maint-task-meta .lib-muted, .maint-log-main .lib-muted { margin: 0; }
+.maint-task-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.maint-log-date { color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.maint-log-cost { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.maint-log .dm-btn { margin-left: auto; }
+/* The small forms ("done", add a task, record a maintenance) share the purchase form's grid. */
+.maint-inline-form { flex-basis: 100%; min-width: 0; }
+.maint-task .maint-inline-form { border-top: 1px dashed var(--border); padding-top: 10px; }
+/* Photos of a record: the field of the "done" and "record" forms, and the links in a history row. */
+.maint-file { font: inherit; font-size: 13px; color: var(--text-secondary); min-width: 0; max-width: 100%; }
+.maint-file::file-selector-button {
+  font: inherit; font-size: 13px; cursor: pointer; margin-right: 10px;
+  color: var(--text-primary); background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px;
+}
+.maint-file::file-selector-button:hover { background: var(--border); }
+.maint-log-photos { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.maint-photo { font-size: 13px; color: var(--accent-grid); overflow-wrap: anywhere; }
+/* A photo that could not be sent is said below the list: the form is closed by then. */
+.maint-block > .lib-error, .maint-page .maint-section > .lib-error { margin: 0; }
+.maint-suggestions { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.maint-suggestions .lib-muted { margin: 0; }
+.maint-suggestions .lib-chip { text-align: left; }
+
+/* The Maintenance page (Pages/Maintenance.elm): the whole house. Its blocks are the section's cards. */
+.maint-page .maint-section { margin: 0; }
+.maint-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.maint-number {
+  display: flex; align-items: baseline; gap: 10px; min-width: 0;
+  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px;
+}
+.maint-number strong { font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
+.maint-number span { color: var(--text-secondary); font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+.maint-number.is-bad { border-color: color-mix(in srgb, #ef4444 50%, transparent); }
+.maint-number.is-bad strong { color: #ef4444; }
+.maint-number.is-warn { border-color: color-mix(in srgb, var(--accent-solar) 50%, transparent); }
+.maint-number.is-warn strong { color: var(--accent-solar); }
+/* Whose a task or a record is, above its title. */
+.maint-owner { color: var(--text-secondary); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.maint-warranties { display: flex; flex-direction: column; gap: 8px; }
+.maint-warranty-row {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  background: var(--bg-primary); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+}
+.maint-warranty-row.is-warn { border-color: color-mix(in srgb, var(--accent-solar) 55%, transparent); }
+.maint-warranty-row.is-bad { border-color: color-mix(in srgb, #ef4444 55%, transparent); }
+.maint-warranty-row .maint-warranty strong { font-size: 14px; }
+.maint-item-link { color: var(--text-primary); font-weight: 600; font-size: 15px; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.maint-item-link:hover { color: var(--accent-grid); }
+.maint-bar { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--text-secondary) 22%, transparent); overflow: hidden; }
+.maint-bar-fill { height: 100%; border-radius: 999px; background: var(--accent-battery); }
+.maint-warranty-row.is-warn .maint-bar-fill { background: var(--accent-solar); }
+.maint-warranty-row.is-bad .maint-bar-fill { background: #ef4444; }
+.maint-filter { align-self: flex-start; width: auto; max-width: 100%; height: 38px; }
+
+@media (max-width: 900px) {
+  .maint-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Phone: one column; 16px inputs so Safari does not zoom in on focus. */
+@media (max-width: 640px) {
+  .maint-section { padding: 12px; }
+  .maint-form { grid-template-columns: minmax(0, 1fr); }
+  .maint-form .dm-input { font-size: 16px; height: 44px; }
+  .maint-receipt { flex-direction: column; align-items: stretch; }
+  .maint-catalog-list { grid-template-columns: minmax(0, 1fr); flex-basis: auto; }
+  .maint-catalog-option { font-size: 14px; padding: 11px 12px; }
+  .maint-receipt > .lib-muted { flex: none; }
+  .maint-form-actions { flex-wrap: wrap; }
+  .maint-task-actions { width: 100%; }
+  .maint-task-actions .dm-btn { flex: 1 1 0; min-height: 40px; font-size: 14px; }
+  /* A history row: the day and Remove on the first line, then what was done, then the cost. */
+  .maint-log { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .maint-log .dm-btn { grid-column: 2; grid-row: 1; min-height: 40px; font-size: 14px; }
+  .maint-log-main, .maint-log-cost { grid-column: 1 / -1; }
+  .maint-add { align-self: stretch; }
+  .maint-numbers { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .maint-number { padding: 12px 14px; }
+  .maint-filter { align-self: stretch; width: 100%; font-size: 16px; height: 44px; }
+  .maint-item-link { flex-basis: 100%; }
+  .maint-suggestions .lib-chip { border-radius: 12px; font-size: 14px; }
+  .maint-file { font-size: 14px; }
+  .maint-file::file-selector-button { font-size: 14px; padding: 10px 14px; }
+  .maint-photo { font-size: 14px; padding: 4px 0; }
+}
