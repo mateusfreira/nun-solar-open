@@ -10,14 +10,19 @@ pub mod metrics;
 pub mod protocol;
 pub mod scanner;
 pub mod service;
+pub mod siblings;
+pub mod switch_channels;
+pub mod switch_hub;
 
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 pub use cloud::{TuyaCloudClient, TuyaQuotaError, UsageStore, DEFAULT_TUYA_DAILY_BUDGET};
-pub use collector::{TuyaCollector, TuyaFallback};
+pub use collector::{OnStatus, TuyaCollector, TuyaFallback};
 pub use local::{LocalOptions, TuyaLocalClient};
 pub use scanner::{scan_local_devices, ScannedTuyaDevice};
+pub use switch_channels::{is_default_switch_code, is_foreign_switch_command, is_relay_code, plan_switch_channels, switch_channels, to_switch_channel, SwitchChannelPlan};
+pub use switch_hub::{SwitchHub, PollerFactory};
 
 /// One data point: `{ code, value }`, as the cloud API and commands use.
 #[derive(Debug, Clone, PartialEq)]
