@@ -125,6 +125,22 @@ Add the batteries on **Getting started → XiaoXiang batteries**: it scans for n
 
 Without the helper, those batteries show "This server has no Bluetooth helper".
 
+
+### If the host's Bluetooth radio hangs
+
+Some Bluetooth chips (Intel UART ones, driver `hci_uart`) can hang. BlueZ still says "discovering",
+but nothing is heard, so every battery reads "not advertising". `scripts/ble-heal/` is a small host
+watchdog (systemd timer, every 3 min). When the helper has been reading for 10 min without hearing a
+battery, it scans and counts the chip's HCI events. If there are none, or the adapter is gone, it
+reloads the driver and restarts bluetoothd, backing off from 30 min to 6 h between reloads.
+
+```sh
+sudo sh scripts/ble-heal/install.sh     # logs: journalctl -u nunsolar-ble-heal
+```
+
+Set `BLE_HEAL_MODULE` in the service file if your adapter uses another driver, or leave it empty to
+only restart bluetoothd.
+
 ## Optional: a local AI model (Ollama)
 
 These features use a language model:

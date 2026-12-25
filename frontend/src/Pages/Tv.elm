@@ -937,7 +937,12 @@ storedCard t s =
                             [ i [ style "background" (bankColor bk.key) ] []
                             , span [] [ text (name bk.key) ]
                             , small [] [ text (kwh bk.storedWh ++ " kWh") ]
-                            , b [ testid ("tv-bank-" ++ bk.key ++ "-pct") ] [ text (Words.pct bk.socPct) ]
+                            -- Batteries silent for over an hour: their last value, marked as old.
+                            , if bk.stale then
+                                b [ testid ("tv-bank-" ++ bk.key ++ "-pct"), class "is-stale" ] [ text ("⏱ " ++ Words.pct bk.socPct) ]
+
+                              else
+                                b [ testid ("tv-bank-" ++ bk.key ++ "-pct") ] [ text (Words.pct bk.socPct) ]
                             ]
                     )
                     banks

@@ -97,6 +97,17 @@ pub struct BmsHealth {
     pub reason: Option<String>,
 }
 
+/// When the helper last tried to reach a battery and last heard one (epoch ms, None = not yet).
+/// A host watchdog (scripts/ble-heal) uses it: reads going on but nothing heard for long means
+/// the radio may have hung.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BmsActivity {
+    pub started_at: u64,
+    pub tried_at: Option<u64>,
+    pub heard_at: Option<u64>,
+}
+
 /// Raw reply frames per register, exactly as the battery sent them.
 pub type BmsFrames = BTreeMap<u8, Vec<u8>>;
 
@@ -105,6 +116,10 @@ pub trait BmsTransport: Send + Sync {
     /// Batteries (JBD service ff00) advertising nearby right now. None = the default (8 s).
     fn scan(&self, seconds: Option<u32>) -> BoxFuture<'_, Result<Vec<NearbyBms>, BmsError>>;
     fn read<'a>(&'a self, address: &'a str, registers: &'a [u8]) -> BoxFuture<'a, Result<BmsFrames, BmsError>>;
+    /// When a battery was last looked for and heard; None for transports that do not keep it.
+    fn activity(&self) -> Option<BmsActivity> {
+        None
+    }
 }
 
 /// "a5:c2:37:18:8f:36" → "A5:C2:37:18:8F:36"; None when it is not a Bluetooth address.

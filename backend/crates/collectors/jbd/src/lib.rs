@@ -13,4 +13,4 @@ pub mod transport;
 pub use bank::{estimate_bank, BankEstimator};
 pub use collector::{describe_bms_problem, read_bms_sample, BmsSample, JbdCollector, OnProblem};
 pub use http::{bridge_url_from_env, poll_interval_from_env, HttpBmsTransport, DEFAULT_BRIDGE_URL};
-pub use transport::{normalize_address, BmsCode, BmsError, BmsTransport, NearbyBms};
+pub use transport::{normalize_address, BmsActivity, BmsCode, BmsError, BmsTransport, NearbyBms};

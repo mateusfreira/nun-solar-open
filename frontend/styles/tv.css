@@ -318,3 +318,6 @@ html.tv-still .tv-wire i, html.tv-still .tv-frame { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .tv-wire i, .tv-frame { animation: none; }
 }
+
+/* A bank whose batteries went silent: the last value they gave, dimmed. */
+.tv-banks b.is-stale { opacity: 0.55; }

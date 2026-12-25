@@ -32,6 +32,8 @@
 .efs-bank-nums b { font-variant-numeric: tabular-nums; }
 .efs-bank-meta { grid-column: 2 / -1; display: grid; justify-items: end; text-align: right; gap: 1px; margin-top: -4px; }
 .efs-src { font-style: italic; opacity: 0.8; }
+/* The batteries went silent: the % is their last value, not a live one. */
+.efs-stale { opacity: 0.6; text-decoration: underline dotted; }
 .efs-bms { color: var(--warn-text) !important; }
 
 .efs-runtime { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
