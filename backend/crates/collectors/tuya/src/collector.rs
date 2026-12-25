@@ -36,6 +36,10 @@ pub struct TuyaFallback {
 /// Called (device id, Tuya device id) when the device looks unreachable.
 pub type OnIpStale = Arc<dyn Fn(String, String) -> BoxFuture<'static, ()> + Send + Sync>;
 
+/// Called with every status the device reports: the shared poller of a
+/// multi-switch gives each button its own reading from it (see `switch_hub`).
+pub type OnStatus = Arc<dyn Fn(&[DpStatus]) + Send + Sync>;
+
 pub struct TuyaCollector {
     device_id: String,
     tuya_device_id: String,
@@ -44,9 +48,13 @@ pub struct TuyaCollector {
     primary: Arc<dyn TuyaClient>,
     fallback: Option<TuyaFallback>,
     on_ip_stale: Option<OnIpStale>,
-    /// Notified when rediscovery changed this device's row: the collector ends
-    /// with an error so the manager restarts it on the new address.
+    /// Notified when this device's row changed under the collector (rediscovery
+    /// found a new address, or its switch is now read once for all its buttons):
+    /// the collector ends with an error so the manager restarts it.
     restart: Option<Arc<Notify>>,
+    /// Set for the shared poller of a multi-switch: the status goes to the
+    /// listener and the poller itself stores no reading.
+    on_status: Option<OnStatus>,
     /// The device is read through the cloud by configuration (`tuya_cloud`): every poll costs a call.
     cloud_mode: bool,
     using_fallback: bool,
@@ -100,6 +108,7 @@ impl TuyaCollector {
             fallback,
             on_ip_stale: None,
             restart: None,
+            on_status: None,
             cloud_mode: false,
             using_fallback: false,
             consecutive_errors: 0,
@@ -114,6 +123,18 @@ impl TuyaCollector {
     pub fn with_rediscovery(mut self, on_ip_stale: OnIpStale, restart: Arc<Notify>) -> Self {
         self.on_ip_stale = Some(on_ip_stale);
         self.restart = Some(restart);
+        self
+    }
+
+    /// Ends the collector (to be restarted) when `restart` is notified.
+    pub fn with_restart(mut self, restart: Arc<Notify>) -> Self {
+        self.restart = Some(restart);
+        self
+    }
+
+    /// Every status goes to `on_status` instead of being stored as this device's readings.
+    pub fn with_status_listener(mut self, on_status: OnStatus) -> Self {
+        self.on_status = Some(on_status);
         self
     }
 
@@ -225,7 +246,10 @@ impl TuyaCollector {
                 if !self.has_ever_succeeded {
                     tracing::info!(device = %self.device_id, codes = ?status.iter().map(|d| d.code.as_str()).collect::<Vec<_>>(), "Tuya first-poll DP snapshot");
                 }
-                send(sink, &self.device_id, now_ms(), readings)?;
+                match &self.on_status {
+                    Some(on_status) => on_status(&status),
+                    None => send(sink, &self.device_id, now_ms(), readings)?,
+                }
                 self.consecutive_errors = 0;
                 self.has_ever_succeeded = true;
                 self.offline_emitted = false;
@@ -250,7 +274,9 @@ impl TuyaCollector {
                 };
                 tracing::error!(device = %self.device_id, errors = self.consecutive_errors, unreachable, "Tuya poll failed: {err:#}");
                 if unreachable && self.consecutive_errors >= 2 && self.has_ever_succeeded && !self.offline_emitted {
-                    send(sink, &self.device_id, now_ms(), vec![Reading::new("power_consumption", 0.0, Some("W"))])?;
+                    if self.on_status.is_none() {
+                        send(sink, &self.device_id, now_ms(), vec![Reading::new("power_consumption", 0.0, Some("W"))])?;
+                    }
                     self.offline_emitted = true;
                 }
                 if unreachable && self.consecutive_errors >= 2 {
@@ -272,7 +298,7 @@ impl TuyaCollector {
             let wait = self.cloud_spaced(delay);
             tokio::select! {
                 _ = tokio::time::sleep(wait) => {}
-                _ = restart.notified() => anyhow::bail!("Tuya device moved to a new address; restarting its collector"),
+                _ = restart.notified() => anyhow::bail!("Tuya device changed (a new address, or its switch is now read once for all its buttons); restarting its collector"),
             }
             delay = self.poll(&sink).await?;
         }

@@ -892,6 +892,17 @@ typeSection shared model =
             , txt "Tuya Device ID" "tuya_deviceId" "bfxxxxxxxxxx" "tuya-device-id-input" model
             ]
         ]
+            ++ (if g "tuya_switchCode" /= "" then
+                    [ hint [ testid "tuya-switch-code" ]
+                        [ text "One button of a switch with several ("
+                        , Html.code [] [ text (g "tuya_switchCode") ]
+                        , text "). Its other buttons are separate devices with the same Tuya Device ID, and they are all read together."
+                        ]
+                    ]
+
+                else
+                    []
+               )
             ++ (if g "tuya_mode" == "tuya_local" then
                     [ grid
                         [ txt "Local Key" "tuya_localKey" "" "tuya-local-key-input" model

@@ -1,13 +1,17 @@
-module Pages.Devices.Discovery exposing (Model, Msg, init, update, view)
+module Pages.Devices.Discovery exposing (Model, Msg, TuyaFound, init, tuyaAddBody, tuyaDecoder, tuyaKey, tuyaMeta, update, view)
 
 {-| "Discover Devices": local Tuya LAN scan, EcoFlow and Tuya cloud discovery
 (React DeviceManager TuyaLocalDiscovery / EcoFlowDiscovery / TuyaDiscovery).
 `update` says when a device was added, so the page reloads its list.
+
+A Tuya switch with several buttons is listed once per button: each button is
+added as a device of its own (`switchCode` says which relay it is).
+
 -}
 
 import Api
 import Html exposing (Html, button, div, p, span, strong, text)
-import Html.Attributes exposing (class, disabled, style, title)
+import Html.Attributes exposing (attribute, class, disabled, style, title)
 import Html.Events exposing (onClick)
 import Http
 import Json.Decode as D
@@ -15,8 +19,33 @@ import Json.Encode as E
 import Ui.DeviceActions as DA
 
 
+{-| One row of the Tuya list. `switchCode`, `button` and `buttons` are set for
+one button of a switch with several ("" and 0 otherwise). `viaGateway`: Zigbee
+or Bluetooth, behind a gateway, with no address of its own.
+-}
 type alias TuyaFound =
-    { id : String, name : String, categoryName : String, productName : String, online : Bool, ip : String, localKey : String, suggestedType : String, alreadyAdded : Bool }
+    { id : String
+    , name : String
+    , category : String
+    , categoryName : String
+    , productName : String
+    , online : Bool
+    , ip : String
+    , localKey : String
+    , suggestedType : String
+    , alreadyAdded : Bool
+    , switchCode : String
+    , button : Int
+    , buttons : Int
+    , viaGateway : Bool
+    }
+
+
+{-| The buttons of one switch share its Tuya id: a row is its id and its button.
+-}
+tuyaKey : TuyaFound -> String
+tuyaKey d =
+    d.id ++ "#" ++ d.switchCode
 
 
 type alias LocalFound =
@@ -70,6 +99,11 @@ bool k =
     D.oneOf [ D.field k D.bool, D.succeed False ]
 
 
+int : String -> D.Decoder Int
+int k =
+    D.oneOf [ D.field k D.int, D.succeed 0 ]
+
+
 andMap : D.Decoder a -> D.Decoder (a -> b) -> D.Decoder b
 andMap =
     D.map2 (|>)
@@ -80,6 +114,7 @@ tuyaDecoder =
     D.succeed TuyaFound
         |> andMap (str "tuyaDeviceId")
         |> andMap (str "name")
+        |> andMap (str "category")
         |> andMap (str "categoryName")
         |> andMap (str "productName")
         |> andMap (bool "online")
@@ -87,6 +122,50 @@ tuyaDecoder =
         |> andMap (str "localKey")
         |> andMap (str "suggestedType")
         |> andMap (bool "alreadyAdded")
+        |> andMap (str "switchCode")
+        |> andMap (int "button")
+        |> andMap (int "buttons")
+        |> andMap (bool "viaGateway")
+
+
+{-| What "+ Add" sends: the button too, when the row is one of several.
+-}
+tuyaAddBody : TuyaFound -> E.Value
+tuyaAddBody d =
+    E.object
+        ([ ( "tuyaDeviceId", E.string d.id ), ( "name", E.string d.name ), ( "type", E.string d.suggestedType ) ]
+            ++ optional "localKey" d.localKey
+            ++ optional "ip" d.ip
+            ++ optional "category" d.category
+            ++ optional "switchCode" d.switchCode
+        )
+
+
+{-| The line under the name: product, which button, id, how it is reached.
+-}
+tuyaMeta : TuyaFound -> String
+tuyaMeta d =
+    let
+        when cond s =
+            if cond then
+                s
+
+            else
+                ""
+    in
+    (if d.productName /= "" then
+        d.productName
+
+     else
+        d.categoryName
+    )
+        ++ when (d.button > 0) (" · Button " ++ String.fromInt d.button ++ " of " ++ String.fromInt d.buttons)
+        ++ " · ID: "
+        ++ d.id
+        ++ when (d.ip /= "") (" / IP: " ++ d.ip)
+        ++ when d.viaGateway " / Zigbee, read through the Tuya cloud"
+        ++ when (d.localKey /= "") " / Key: fetched"
+        ++ when (not d.online) " (offline)"
 
 
 localDecoder : D.Decoder LocalFound
@@ -162,10 +241,10 @@ update msg model =
             ( model, Cmd.none, False )
 
         AddTuya ((d :: _) as queue) ->
-            ( { model | tuya = { tuya | busy = Just d.id } }
+            ( { model | tuya = { tuya | busy = Just (tuyaKey d) } }
             , Api.sendJson "POST"
                 "/api/discovery/tuya/add"
-                (E.object ([ ( "tuyaDeviceId", E.string d.id ), ( "name", E.string d.name ), ( "type", E.string d.suggestedType ) ] ++ optional "localKey" d.localKey ++ optional "ip" d.ip))
+                (tuyaAddBody d)
                 (D.succeed ())
                 (TuyaAdded queue)
             , False
@@ -184,7 +263,7 @@ update msg model =
                                             , items =
                                                 List.map
                                                     (\i ->
-                                                        if i.id == d.id then
+                                                        if tuyaKey i == tuyaKey d then
                                                             { i | alreadyAdded = True }
 
                                                         else
@@ -402,49 +481,20 @@ viewTuya st =
             div [ class "dm-discovered-list" ]
                 (List.map
                     (\d ->
-                        div [ class "dm-discovered-item" ]
+                        div [ class "dm-discovered-item", attribute "data-testid" "tuya-discovered", attribute "data-tuya-id" d.id, attribute "data-switch-code" d.switchCode ]
                             [ dot d.online
                             , div [ class "dm-discovered-info" ]
                                 [ span [ class "dm-discovered-name" ] [ span [ style "margin-right" "6px" ] [ text (DA.deviceIcon d.name d.suggestedType) ], text d.name ]
-                                , span [ class "dm-discovered-meta" ]
-                                    [ text
-                                        ((if d.productName /= "" then
-                                            d.productName
-
-                                          else
-                                            d.categoryName
-                                         )
-                                            ++ " · ID: "
-                                            ++ d.id
-                                            ++ (if d.ip /= "" then
-                                                    " / IP: " ++ d.ip
-
-                                                else
-                                                    ""
-                                               )
-                                            ++ (if d.localKey /= "" then
-                                                    " / Key: fetched"
-
-                                                else
-                                                    ""
-                                               )
-                                            ++ (if d.online then
-                                                    ""
-
-                                                else
-                                                    " (offline)"
-                                               )
-                                        )
-                                    ]
+                                , span [ class "dm-discovered-meta" ] [ text (tuyaMeta d) ]
                                 ]
                             , div [ class "dm-discovered-action" ]
                                 [ if d.alreadyAdded then
-                                    span [ class "dm-discovered-added" ] [ text "Added" ]
+                                    span [ class "dm-discovered-added", attribute "data-testid" "tuya-discovered-added" ] [ text "Added" ]
 
                                   else
-                                    button [ class "dm-btn dm-btn-sm dm-btn-primary", onClick (AddTuya [ d ]), disabled (st.busy == Just d.id) ]
+                                    button [ class "dm-btn dm-btn-sm dm-btn-primary", onClick (AddTuya [ d ]), disabled (st.busy == Just (tuyaKey d)), attribute "data-testid" "tuya-discovered-add" ]
                                         [ text
-                                            (if st.busy == Just d.id then
+                                            (if st.busy == Just (tuyaKey d) then
                                                 "Adding..."
 
                                              else

@@ -95,18 +95,46 @@ fn str_field<'a>(body: &'a Value, key: &str) -> &'a str {
     body.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
+/// The connection of a device added from the Tuya list, or why it cannot be added.
+/// `switchCode` makes it one button of a switch with several. A device with no
+/// address of its own (Zigbee or Bluetooth, behind a gateway) can only be
+/// reached through the cloud, and the buttons of one switch are all read the
+/// same way: a new one follows `sibling`, a row of the same Tuya device.
+pub fn tuya_add_connection(body: &Value, sibling: Option<&Device>, cloud_configured: bool) -> Result<Value, &'static str> {
+    let (id, key, ip, category) = (str_field(body, "tuyaDeviceId"), str_field(body, "localKey"), str_field(body, "ip"), str_field(body, "category"));
+    // Anything that is not a relay code is ignored instead of stored.
+    let switch_code = Some(str_field(body, "switchCode")).filter(|c| nunsolar_tuya::is_relay_code(c));
+    let cloud = ip.is_empty() || switch_code.and(sibling).map_or(false, |s| s.connection_type() == "tuya_cloud");
+    if !cloud && key.is_empty() {
+        return Err("This device has an address but no local key: it cannot be read on the network.");
+    }
+    if cloud && !cloud_configured {
+        return Err("This device can only be reached through the Tuya cloud, and the Tuya cloud keys are not configured.");
+    }
+    let mut conn = if cloud { json!({"type": "tuya_cloud", "deviceId": id}) } else { json!({"type": "tuya_local", "deviceId": id, "localKey": key, "ip": ip}) };
+    if !category.is_empty() {
+        conn["category"] = json!(category);
+    }
+    if let Some(code) = switch_code {
+        conn["switchCode"] = json!(code);
+    }
+    Ok(conn)
+}
+
 async fn discovery_tuya_add(Extension(app): Ext, body: Option<Json<Value>>) -> Response {
     let body = body.map(|b| b.0).unwrap_or(Value::Null);
     let (id, name, kind) = (str_field(&body, "tuyaDeviceId"), str_field(&body, "name"), str_field(&body, "type"));
     if id.is_empty() || name.is_empty() {
         return err(400, "tuyaDeviceId and name are required");
     }
-    let (key, ip) = (str_field(&body, "localKey"), str_field(&body, "ip"));
-    if key.is_empty() || ip.is_empty() {
-        return err(400, "localKey and ip are required — Tuya cloud is only used for discovery");
-    }
+    let devices = app.store.devices().unwrap_or_default();
+    let sibling = devices.iter().find(|d| d.kind.starts_with("tuya_") && d.conn_str("deviceId") == Some(id));
+    let conn = match tuya_add_connection(&body, sibling, tuya_cloud_configured(&app)) {
+        Ok(conn) => conn,
+        Err(why) => return err(400, why),
+    };
     let kind = if kind.is_empty() { "tuya_switch" } else { kind };
-    let device = new_device(name, kind, json!({"type": "tuya_local", "deviceId": id, "localKey": key, "ip": ip}));
+    let device = new_device(name, kind, conn);
     if let Err(e) = app.store.upsert_device(&device) {
         return internal(e);
     }
@@ -223,23 +251,28 @@ async fn discovery_tuya_local_update(Extension(app): Ext, body: Option<Json<Valu
     let body = body.map(|b| b.0).unwrap_or(Value::Null);
     let tuya_id = str_field(&body, "tuyaDeviceId");
     let ip = str_field(&body, "ip");
-    let devices = app.store.devices().unwrap_or_default();
-    let Some(mut device) = devices.into_iter().find(|d| d.kind.starts_with("tuya_") && d.conn_str("deviceId") == Some(tuya_id)) else {
+    // The buttons of a multi-switch are several rows with the same Tuya id: all of them move together.
+    let rows: Vec<Device> = app.store.devices().unwrap_or_default().into_iter().filter(|d| d.kind.starts_with("tuya_") && d.conn_str("deviceId") == Some(tuya_id)).collect();
+    let Some(first_id) = rows.first().map(|d| d.id.clone()) else {
         return err(404, "Device not found");
     };
-    let (conn, switched) = updated_tuya_conn(
-        &device.connection_info,
-        ip,
-        body.get("version").and_then(Value::as_str),
-        body.get("switchToLocal").and_then(Value::as_bool).unwrap_or(false),
-    );
-    device.connection_info = conn;
-    if let Err(e) = app.store.upsert_device(&device) {
-        return internal(e);
+    let mut switched_any = false;
+    for mut device in rows {
+        let (conn, switched) = updated_tuya_conn(
+            &device.connection_info,
+            ip,
+            body.get("version").and_then(Value::as_str),
+            body.get("switchToLocal").and_then(Value::as_bool).unwrap_or(false),
+        );
+        switched_any |= switched;
+        device.connection_info = conn;
+        if let Err(e) = app.store.upsert_device(&device) {
+            return internal(e);
+        }
+        app.collectors.start(&device);
     }
-    app.collectors.start(&device);
     app.devices_changed();
-    Json(json!({"success": true, "deviceId": device.id, "ip": ip, "switchedToLocal": switched})).into_response()
+    Json(json!({"success": true, "deviceId": first_id, "ip": ip, "switchedToLocal": switched_any})).into_response()
 }
 
 async fn discovery_ecoflow(Extension(app): Ext) -> Response {
@@ -994,6 +1027,38 @@ mod tests {
 
     fn dev(id: &str, kind: &str, conn: Value, last_seen: Option<i64>) -> Device {
         Device { id: id.into(), name: id.to_uppercase(), kind: kind.into(), connection_info: conn, enabled: true, last_seen, metadata: None }
+    }
+
+    // "Lab lights" is a Zigbee switch: no address of its own. It used to be refused
+    // ("localKey and ip are required"), so a Zigbee switch could not be added at all.
+    #[test]
+    fn a_tuya_device_is_added_on_the_network_or_through_the_cloud_one_button_at_a_time() {
+        let add = |body: Value, sibling: Option<&Device>, cloud: bool| tuya_add_connection(&body, sibling, cloud);
+        // On the network, as before.
+        assert_eq!(
+            add(json!({"tuyaDeviceId": "t1", "localKey": "abc123", "ip": "192.168.1.50"}), None, false),
+            Ok(json!({"type": "tuya_local", "deviceId": "t1", "localKey": "abc123", "ip": "192.168.1.50"}))
+        );
+        assert_eq!(add(json!({"tuyaDeviceId": "t1", "ip": "192.168.1.50"}), None, true), Err("This device has an address but no local key: it cannot be read on the network."));
+        // No address: through the cloud, which needs the cloud keys.
+        assert_eq!(
+            add(json!({"tuyaDeviceId": "z1", "localKey": "k", "category": "kg"}), None, true),
+            Ok(json!({"type": "tuya_cloud", "deviceId": "z1", "category": "kg"}))
+        );
+        assert!(add(json!({"tuyaDeviceId": "z1", "localKey": "k"}), None, false).unwrap_err().contains("cloud keys are not configured"));
+        // One button of the six.
+        assert_eq!(
+            add(json!({"tuyaDeviceId": "eba09b", "localKey": "k", "category": "kg", "switchCode": "switch_13"}), None, true),
+            Ok(json!({"type": "tuya_cloud", "deviceId": "eba09b", "category": "kg", "switchCode": "switch_13"}))
+        );
+        // A Wi-Fi one is read on the network, each button with its own code…
+        let body = json!({"tuyaDeviceId": "gang", "localKey": "k2", "ip": "192.168.1.9", "category": "kg", "switchCode": "switch_2"});
+        assert_eq!(add(body.clone(), None, false), Ok(json!({"type": "tuya_local", "deviceId": "gang", "localKey": "k2", "ip": "192.168.1.9", "category": "kg", "switchCode": "switch_2"})));
+        // …unless its sibling is already read through the cloud.
+        let sibling = dev("k1", "tuya_switch", json!({"type": "tuya_cloud", "deviceId": "gang", "switchCode": "switch_1"}), None);
+        assert_eq!(add(body, Some(&sibling), true), Ok(json!({"type": "tuya_cloud", "deviceId": "gang", "category": "kg", "switchCode": "switch_2"})));
+        // Anything that is not a relay code is ignored instead of stored.
+        assert_eq!(add(json!({"tuyaDeviceId": "z1", "switchCode": "child_lock; drop"}), None, true), Ok(json!({"type": "tuya_cloud", "deviceId": "z1"})));
     }
 
     #[test]
