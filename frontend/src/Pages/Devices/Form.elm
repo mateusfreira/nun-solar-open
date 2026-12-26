@@ -110,6 +110,7 @@ defaults =
         , ( "tuya_ip", "" )
         , ( "tuya_port", "" )
         , ( "tuya_protocolVersion", "3.3" )
+        , ( "tuya_switchCode", "" )
         , ( "role_linkedInverterId", "" )
         , ( "role_batteryPresetId", "" )
         , ( "role_capacityKwh", "" )
@@ -580,6 +581,8 @@ fromDevice d =
                 |> set "tuya_ip" (cOr "ip" "")
                 |> set "tuya_port" (cOr "port" "")
                 |> set "tuya_protocolVersion" (cOr "protocolVersion" "3.3")
+                -- Shown only: which button of a multi-switch this device is. The server keeps it on save.
+                |> set "tuya_switchCode" (cOr "switchCode" "")
 
 
 {-| A preset fills the map, the capacities and the anchors.

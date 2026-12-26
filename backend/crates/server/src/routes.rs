@@ -209,8 +209,17 @@ async fn update_device(Extension(app): Ext, Path(id): Path<String>, Json(body): 
     }
     let mut device: Device = serde_json::from_value(merged).map_err(|e| err(400, format!("Invalid device: {e}")))?;
     keep_stored_secrets(&mut device, Some(&existing));
+    nunsolar_tuya::siblings::keep_identity(&mut device, Some(&existing));
+    // The buttons of one multi-switch are reached the same way: a change to one applies to all.
+    let siblings = nunsolar_tuya::siblings::sibling_updates(&existing, &device, &app.store.devices()?);
     app.store.upsert_device(&device)?;
+    for sibling in &siblings {
+        app.store.upsert_device(sibling)?;
+    }
     app.collectors.start(&device);
+    for sibling in &siblings {
+        app.collectors.start(sibling);
+    }
     app.devices_changed();
     ok(public_device(device))
 }
