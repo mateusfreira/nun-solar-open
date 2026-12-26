@@ -115,22 +115,16 @@ bmsHeldMs =
     60 * 60000
 
 
-{-| The battery_bank estimate while it is fresh or held (≤ 1 h old); Nothing once silent.
+{-| The battery_bank estimate. `stale` once it is over an hour old: the last value the batteries
+gave, kept (and marked) rather than the controller's or inverter's voltage guess.
 -}
-bankSocPct : Readings -> Maybe Device -> Int -> Maybe Float
+bankSocPct : Readings -> Maybe Device -> Int -> Maybe { pct : Float, stale : Bool }
 bankSocPct latest bankDev now =
     case bankDev of
         Just dev ->
             if hasBankConfig dev || dev.kind == "unipower_bms" then
                 Api.metric dev.id "battery_soc" latest
-                    |> Maybe.andThen
-                        (\r ->
-                            if now - r.timestamp <= bmsHeldMs then
-                                Just r.value
-
-                            else
-                                Nothing
-                        )
+                    |> Maybe.map (\r -> { pct = r.value, stale = now - r.timestamp > bmsHeldMs })
 
             else
                 Nothing
@@ -197,6 +191,9 @@ type alias BankView =
     , capacityWh : Float
     , cutoffPct : Float
     , socPct : Maybe Float
+
+    -- The batteries went silent: socPct is their last value.
+    , stale : Bool
     , storedWh : Float
     , usableWh : Float
     }
@@ -369,7 +366,7 @@ compute zone now latest devices inputs =
             if cfg.socSource == "bank" then
                 case bms of
                     Just p ->
-                        Just p
+                        Just p.pct
 
                     Nothing ->
                         val (Just deviceId) "battery_soc"
@@ -447,6 +444,7 @@ compute zone now latest devices inputs =
                         , capacityWh = cfg.capacityWh
                         , cutoffPct = cfg.cutoffPct
                         , socPct = soc
+                        , stale = cfg.socSource == "bank" && (bms |> Maybe.map .stale |> Maybe.withDefault False)
                         , storedWh =
                             if soc == Nothing then
                                 0

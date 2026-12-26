@@ -90,13 +90,17 @@ suite =
                 \_ ->
                     Expect.equal (Storage.bankSoc (readings 40000) (Storage.mainBankDeviceFor (devices linked)) now)
                         (Just { deviceId = "up", state = Storage.Fresh, socPct = Just 48, updatedAt = Just (now - 40000), reporting = 5, total = 5, measured = True, voltageV = Just 49.92 })
-            , test "fresh and held readings give the main %, silent falls back to the inverter's" <|
+            , test "fresh and held readings give the main %; silent keeps the BMS's last %, never the inverter's guess" <|
                 \_ ->
                     Expect.equal
-                        (List.map (\age -> mainOf (readings age) (devices linked) |> Maybe.map (\b -> ( b.socPct, b.socSource == Storage.Bms )))
+                        (List.map (\age -> mainOf (readings age) (devices linked) |> Maybe.map (\b -> ( b.socPct, b.socSource )))
                             [ 40000, 30 * 60000, 2 * 3600000 ]
                         )
-                        [ Just ( Just 48, True ), Just ( Just 48, True ), Just ( Just 60, False ) ]
+                        [ Just ( Just 48, Storage.Bms ), Just ( Just 48, Storage.Bms ), Just ( Just 48, Storage.BmsLast ) ]
+            , test "a bank never read at all falls back to the inverter's %" <|
+                \_ ->
+                    Expect.equal (mainOf (readings 40000 |> Dict.remove "up") (devices linked) |> Maybe.map (\b -> ( b.socPct, b.socSource )))
+                        (Just ( Just 60, Storage.DeviceSoc ))
             , test "only socSource bank links it; without an id the first bank device is used" <|
                 \_ ->
                     Expect.equal

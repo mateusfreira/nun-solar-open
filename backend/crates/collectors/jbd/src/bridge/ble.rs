@@ -14,7 +14,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::Instant;
 
 use crate::protocol::{assert_read_frame, build_read_request, is_read_register, FrameAssembler, JBD_SERVICE_UUID};
-use crate::transport::{normalize_address, BmsCode, BmsError, BmsFrames, BmsHealth, BmsTransport, NearbyBms, SerialQueue};
+use crate::transport::{normalize_address, BmsActivity, BmsCode, BmsError, BmsFrames, BmsHealth, BmsTransport, NearbyBms, SerialQueue};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BleAdapter {
@@ -84,6 +84,11 @@ pub struct BleBmsTransport {
     backend: Mutex<Option<Arc<dyn BleBackend>>>,
     queue: SerialQueue,
     o: BleOptions,
+    seen: Mutex<BmsActivity>,
+}
+
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 fn failed(e: anyhow::Error) -> BmsError {
@@ -95,7 +100,17 @@ fn failed(e: anyhow::Error) -> BmsError {
 
 impl BleBmsTransport {
     pub fn new(open: Opener, o: BleOptions) -> Self {
-        BleBmsTransport { open, backend: Mutex::new(None), queue: SerialQueue::new(), o }
+        BleBmsTransport { open, backend: Mutex::new(None), queue: SerialQueue::new(), o, seen: Mutex::new(BmsActivity { started_at: epoch_ms(), tried_at: None, heard_at: None }) }
+    }
+
+    /// A battery was looked for (and, when `heard`, at least one answered the radio).
+    fn note(&self, heard: bool) {
+        let now = epoch_ms();
+        let mut s = self.seen.lock().unwrap();
+        s.tried_at = Some(now);
+        if heard {
+            s.heard_at = Some(now);
+        }
     }
 
     async fn ensure(&self) -> Result<Arc<dyn BleBackend>, BmsError> {
@@ -156,6 +171,7 @@ impl BleBmsTransport {
         // Connect only to a battery heard advertising just now (BlueZ shows a signal strength
         // only then): connecting to one it merely remembers often went nowhere on real hardware.
         let found = self.discover(b, self.o.find, |ds| ds.iter().any(|d| d.address == address && d.rssi.is_some())).await?;
+        self.note(found);
         if !found {
             return Err(BmsError::new(BmsCode::NotFound, format!("{address} is not advertising: it is out of range, or another app is connected to it.")));
         }
@@ -297,6 +313,7 @@ impl BmsTransport for BleBmsTransport {
                 })
                 .await?;
                 seen.sort_by(|a, b| b.rssi.unwrap_or(-999).cmp(&a.rssi.unwrap_or(-999)));
+                self.note(!seen.is_empty());
                 Ok(seen)
             }
             .await;
@@ -317,6 +334,10 @@ impl BmsTransport for BleBmsTransport {
                 })
                 .await
         })
+    }
+
+    fn activity(&self) -> Option<BmsActivity> {
+        Some(*self.seen.lock().unwrap())
     }
 }
 
@@ -701,6 +722,20 @@ mod tests {
         let refused = BleBmsTransport::new(Arc::new(|| Box::pin(async { Err(anyhow::anyhow!("The system bus refused this process: AccessDenied")) })), opts());
         assert!(refused.health().await.reason.unwrap().starts_with("Bluetooth is not available on this server: The system bus refused"));
         assert_eq!(refused.read(A, &[3]).await.unwrap_err().code, BmsCode::Unavailable);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn activity_says_when_a_battery_was_last_looked_for_and_heard() {
+        let (bus, t, _) = setup(vec![]);
+        let a = t.activity().unwrap();
+        assert_eq!((a.tried_at, a.heard_at), (None, None));
+        assert_eq!(t.read(A, &[3]).await.unwrap_err().code, BmsCode::NotFound);
+        let a = t.activity().unwrap();
+        assert!(a.tried_at.is_some());
+        assert_eq!(a.heard_at, None); // looked, heard nothing
+        bus.devices.lock().unwrap().push(battery_a());
+        t.read(A, &[3]).await.unwrap();
+        assert!(t.activity().unwrap().heard_at.is_some());
     }
 
     #[tokio::test(start_paused = true)]

@@ -1,0 +1,11 @@
+[Unit]
+Description=NunSolar: reload the Bluetooth radio when it goes deaf (see ble-heal.py)
+After=bluetooth.service docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/nunsolar/ble-heal.py
+# Defaults: helper on 127.0.0.1:8477, 10 min of silence, module hci_uart. Override here if needed:
+#Environment=BLE_HEAL_SILENT_MIN=10
+#Environment=BLE_HEAL_MODULE=hci_uart
+TimeoutStartSec=5min

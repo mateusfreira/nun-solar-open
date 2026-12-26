@@ -796,6 +796,18 @@ srcWords t locale zone b now =
                     else
                         t "energyflow.src.bms" vars
 
+                ( Storage.BmsLast, Just bms ) ->
+                    -- Silent for over an hour: the last value the batteries gave, never a voltage guess.
+                    let
+                        ago =
+                            [ ( "ago", Fmt.fmtAgo (now - Maybe.withDefault now bms.updatedAt) ) ]
+                    in
+                    if bms.measured then
+                        t "energyflow.src.bmsMeasuredLast" ago
+
+                    else
+                        t "energyflow.src.bmsLast" ago
+
                 ( _, Just bms ) ->
                     case bms.updatedAt of
                         Just u ->
@@ -852,7 +864,16 @@ bankRow t locale zone model b name bmsPct controllerPct canOpen now =
                 ([ text (t "energyflow.of" [] ++ " ")
                 , span [ testid ("efs-bank-" ++ b.key ++ "-capacity") ] [ text (Fmt.kwh b.capacityWh) ]
                 , text " · "
-                , span [ testid ("efs-bank-" ++ b.key ++ "-pct") ] [ text (pct b.socPct) ]
+                , span
+                    (testid ("efs-bank-" ++ b.key ++ "-pct")
+                        :: (if b.socSource == Storage.BmsLast then
+                                [ class "efs-stale" ]
+
+                            else
+                                []
+                           )
+                    )
+                    [ text (pct b.socPct) ]
                 ]
                     -- The voltage the batteries' BMS reads, next to its %, so both can be checked against the packs' screens.
                     ++ (case ( b.liveSocSource == Storage.Bms, b.bms |> Maybe.andThen .voltageV ) of

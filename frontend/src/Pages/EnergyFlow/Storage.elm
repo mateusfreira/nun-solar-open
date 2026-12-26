@@ -63,6 +63,8 @@ type SocSource
     | VoltageMap
     | DeviceSoc
     | Bms
+      -- The batteries' BMS went silent (over an hour): its last value, kept instead of a voltage guess.
+    | BmsLast
     | WhatIf
 
 
@@ -617,6 +619,11 @@ compute inp =
                     Just b ->
                         if b.state /= Silent && b.socPct /= Nothing then
                             { soc = b.socPct, source = Bms, counted = Nothing, noAnchor = False }
+
+                        else if b.socPct /= Nothing then
+                            -- Silent for long: the last value the batteries gave, labelled with its age. The device's
+                            -- own % is a voltage guess (an SRNE reads 100 % while charging a third-full bank).
+                            { soc = b.socPct, source = BmsLast, counted = Nothing, noAnchor = False }
 
                         else
                             deviceSoc False

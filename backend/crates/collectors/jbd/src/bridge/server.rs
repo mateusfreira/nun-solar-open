@@ -1,7 +1,7 @@
 //! The Bluetooth helper's API (loopback only; the NunSolar server is its one client):
 //!
 //! ```text
-//! GET  /health                           is there a usable adapter
+//! GET  /health                           is there a usable adapter (+ activity: when a battery was last tried / heard)
 //! POST /scan  { seconds? }               batteries advertising nearby
 //! POST /read  { address, registers }     raw reply frames (hex) for the read registers 3, 4, 5
 //! ```
@@ -66,11 +66,17 @@ async fn handle(transport: Arc<dyn BmsTransport>, method: Method, uri: Uri, head
         match route.as_str() {
             "GET /health" => {
                 let h = transport.health().await;
-                Ok(if h.ok {
-                    send(200, json!({"ok": true, "adapter": h.adapter}))
+                let mut body = if h.ok {
+                    json!({"ok": true, "adapter": h.adapter})
                 } else {
-                    send(503, json!({"ok": false, "code": "unavailable", "error": h.reason.unwrap_or_else(|| "Bluetooth is not available.".into())}))
-                })
+                    json!({"ok": false, "code": "unavailable", "error": h.reason.unwrap_or_else(|| "Bluetooth is not available.".into())})
+                };
+                // For the host's radio watchdog (scripts/ble-heal): on both answers, because a hung
+                // radio can also look like a missing adapter.
+                if let Some(a) = transport.activity() {
+                    body["activity"] = json!(a);
+                }
+                Ok(send(if h.ok { 200 } else { 503 }, body))
             }
             "POST /scan" => {
                 let b = json_body(&headers, &body)?;
@@ -145,7 +151,7 @@ mod tests {
     use super::*;
     use crate::http::HttpBmsTransport;
     use crate::protocol::fixtures::*;
-    use crate::transport::{BmsFrames, BmsHealth, NearbyBms};
+    use crate::transport::{BmsActivity, BmsFrames, BmsHealth, NearbyBms};
     use futures_util::future::BoxFuture;
     use std::sync::Mutex;
 
@@ -158,6 +164,7 @@ mod tests {
         scan_err: Option<BmsError>,
         reads: Mutex<Vec<(String, Vec<u8>)>>,
         scans: Mutex<Vec<Option<u32>>>,
+        activity: Option<BmsActivity>,
     }
 
     impl BmsTransport for Fake {
@@ -180,6 +187,9 @@ mod tests {
                 None => Ok(BmsFrames::from([(3, frame_of(&A_BASIC)), (4, frame_of(&A_CELLS))])),
             };
             Box::pin(async move { r })
+        }
+        fn activity(&self) -> Option<BmsActivity> {
+            self.activity
         }
     }
 
@@ -226,6 +236,18 @@ mod tests {
             HttpBmsTransport::new(&base).health().await,
             BmsHealth { ok: false, adapter: None, reason: Some("Bluetooth is turned off on this server.".into()) }
         );
+    }
+
+    #[tokio::test]
+    async fn health_carries_the_activity_on_200_and_503() {
+        let activity = BmsActivity { started_at: 1000, tried_at: Some(5000), heard_at: Some(4000) };
+        let ok = Arc::new(Fake { activity: Some(activity), ..Default::default() });
+        let r = reqwest::get(format!("{}/health", start(ok).await)).await.unwrap();
+        assert_eq!(r.json::<Value>().await.unwrap(), json!({"ok": true, "adapter": "00:11:22:33:44:55", "activity": {"startedAt": 1000, "triedAt": 5000, "heardAt": 4000}}));
+        let off = Arc::new(Fake { activity: Some(activity), health: Some(BmsHealth { ok: false, adapter: None, reason: Some("This server has no Bluetooth adapter.".into()) }), ..Default::default() });
+        let r = reqwest::get(format!("{}/health", start(off).await)).await.unwrap();
+        assert_eq!(r.status().as_u16(), 503);
+        assert_eq!(r.json::<Value>().await.unwrap()["activity"]["triedAt"], json!(5000));
     }
 
     #[tokio::test]
