@@ -23,7 +23,7 @@ categories =
 
 docKinds : List String
 docKinds =
-    [ "manual", "datasheet", "wiring", "warranty", "other" ]
+    [ "manual", "datasheet", "wiring", "warranty", "receipt", "service-photo", "other" ]
 
 
 categoryIcon : String -> String

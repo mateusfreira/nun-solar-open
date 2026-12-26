@@ -246,6 +246,7 @@ navGroups =
       , [ NavItem GettingStarted "getting-started" "M5 21V4m0 1h11l-2.5 4L16 13H5" "Getting started" "Connect devices · demo"
         , NavItem Devices "devices" "M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" "Devices" "Hardware setup"
         , NavItem Library "library" "M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" "Offgrid Library" "Equipment manuals & Q&A"
+        , NavItem Maintenance "maintenance" "M21.75 6.75a4.5 4.5 0 01-4.884 4.484c-1.076-.091-2.264.071-2.95.904l-7.152 8.684a2.548 2.548 0 11-3.586-3.586l8.684-7.152c.833-.686.995-1.874.904-2.95a4.5 4.5 0 016.336-4.486l-3.276 3.276a3.004 3.004 0 002.25 2.25l3.276-3.276c.256.565.398 1.192.398 1.852z M4.867 19.125h.008v.008h-.008v-.008z" "Maintenance" "Tasks & warranties"
         , NavItem Cameras "cameras" "M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" "Cameras" "Live view & events"
         , NavItem Rules "rules" "M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z" "Automation" "Rules & triggers"
         , NavItem Events "events" "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" "Events" "Activity log"
@@ -284,7 +285,12 @@ navText i18n key fallback =
 
 navLabel : I18n -> NavItem -> String
 navLabel i18n item =
-    navText i18n ("nav." ++ item.id ++ ".label") item.label
+    if item.tab == Maintenance then
+        -- The maintenance module names its own menu entry.
+        navText i18n "maintenance.nav" item.label
+
+    else
+        navText i18n ("nav." ++ item.id ++ ".label") item.label
 
 
 navDesc : I18n -> NavItem -> String
@@ -916,6 +922,9 @@ navButton model item =
         ([ classList [ ( "sidebar-item", True ), ( "active", active ) ]
          , onClick (Navigate item.tab)
          , testid ("sidebar-item-" ++ item.id)
+
+         -- On a phone the menu is a strip of icons: the name is still there for a screen reader.
+         , attribute "aria-label" (navLabel model.i18n item)
          ]
             ++ (if model.collapsed then
                     [ title (navLabel model.i18n item ++ " — " ++ navDesc model.i18n item) ]
