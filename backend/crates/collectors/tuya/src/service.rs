@@ -16,6 +16,7 @@ use nunsolar_collector_common::{parse_int_prefix, poll_secs, Device, Host, HostR
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 
+use crate::alarm_log::{self, AlarmLog, AlarmLogCollector, AlarmResume};
 use crate::collector::{OnIpStale, OnStatus, TuyaCollector, TuyaFallback};
 use crate::local::{LocalOptions, TuyaLocalClient};
 use crate::scanner::{scan_local_devices, ScannedTuyaDevice};
@@ -271,6 +272,8 @@ fn build_poller(d: &Device, host: &HostRef, shared: Option<(OnStatus, Arc<Notify
 pub enum TuyaReader {
     Device(TuyaCollector),
     Button { device: Device, switch_code: String, host: HostRef },
+    /// A smoke or gas detector, read through the cloud event log.
+    Alarm(AlarmLogCollector),
 }
 
 impl TuyaReader {
@@ -278,6 +281,7 @@ impl TuyaReader {
     pub async fn run(self, sink: Sink) -> anyhow::Result<()> {
         match self {
             TuyaReader::Device(c) => c.run(sink).await,
+            TuyaReader::Alarm(c) => c.run(sink).await,
             TuyaReader::Button { device, switch_code, host } => {
                 let _seat = hub().join(&device, &switch_code, sink, &poller_factory(host.clone())).map_err(|reason| anyhow::anyhow!(reason))?;
                 move_lone_siblings(&device, host.as_ref());
@@ -311,8 +315,29 @@ fn move_lone_siblings(device: &Device, host: &dyn Host) {
     }
 }
 
+/// The collector of a smoke (`ywbj`) or gas (`rqbj`) detector: the cloud event
+/// log, resumed from what is already stored. None for any other device.
+pub fn build_alarm_collector(d: &Device, host: &HostRef) -> Option<Result<AlarmLogCollector, String>> {
+    let profile = alarm_log::profile_for(d.conn_str("category").unwrap_or(""))?;
+    let Some(cloud) = cloud_client(host) else {
+        return Some(Err(format!("The Tuya cloud keys are not configured, so a {} detector cannot be read. Connect Tuya first.", profile.kind)));
+    };
+    let resume = AlarmResume::from_stored(profile, &host.latest_readings(&d.id));
+    Some(Ok(AlarmLogCollector {
+        device_id: d.id.clone(),
+        tuya_id: d.conn_str("deviceId").unwrap_or("").to_string(),
+        interval: alarm_log::poll_interval(profile),
+        source: cloud,
+        log: AlarmLog::new(profile, resume),
+    }))
+}
+
 /// What reads this device row, or why it cannot be read.
 pub fn build_reader(d: &Device, host: &HostRef) -> Result<TuyaReader, String> {
+    // Smoke and gas detectors: the cloud event log, so no alarm is skipped between polls.
+    if let Some(alarm) = build_alarm_collector(d, host) {
+        return alarm.map(TuyaReader::Alarm);
+    }
     match shared_switch_code(d, host.as_ref()) {
         Some(switch_code) => {
             // Fail now, with the reason, when the switch cannot be polled at all.
@@ -645,6 +670,20 @@ mod tests {
         }
         // Nothing left to move the second time.
         assert!(apply_scan(host.as_ref(), &scanned).is_empty());
+    }
+
+    #[test]
+    fn smoke_and_gas_detectors_are_read_through_the_event_log() {
+        let smoke = device("s", json!({"type": "tuya_cloud", "deviceId": "eb46", "category": "ywbj"}));
+        let host: HostRef = MemHost::with_settings(&[]);
+        assert!(build_reader(&smoke, &host).err().unwrap().contains("a smoke detector cannot be read"));
+        let host: HostRef = MemHost::with_settings(&[("tuya_access_key", "alarm-ak"), ("tuya_secret_key", "sk")]);
+        assert!(matches!(build_reader(&smoke, &host), Ok(TuyaReader::Alarm(ref c)) if c.log.profile().kind == "smoke" && c.tuya_id == "eb46"));
+        let gas = device("g", json!({"type": "tuya_cloud", "deviceId": "ebe8", "category": "rqbj"}));
+        assert!(matches!(build_reader(&gas, &host), Ok(TuyaReader::Alarm(ref c)) if c.log.profile().kind == "gas" && c.interval == Duration::from_secs(600)));
+        // Any other category keeps the ordinary collector.
+        let plug = device("p", json!({"type": "tuya_cloud", "deviceId": "x", "category": "cz"}));
+        assert!(matches!(build_reader(&plug, &host), Ok(TuyaReader::Device(_))));
     }
 
     #[test]

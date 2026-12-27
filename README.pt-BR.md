@@ -12,6 +12,7 @@ Um painel que roda no seu próprio servidor, para uma casa off-grid ou com energ
 - seus aparelhos, com regras de automação e alertas (Telegram, webhooks);
 - câmeras, ao vivo e com eventos;
 - painéis que você manda para a TV;
+- segurança: detectores de gás e de fumaça Tuya (cada alarme do registro de eventos na nuvem, mesmo um curto) e todas as temperaturas, com alertas no Telegram em um clique;
 - retorno do investimento: quanto os equipamentos custaram, quanto a casa já economizou e quando eles se pagam (pelo histórico de um inversor Felicity);
 - uma biblioteca de manuais dos equipamentos, para tirar dúvidas.
 

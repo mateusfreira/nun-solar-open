@@ -19,11 +19,22 @@ pub const DEFAULT_TUYA_DAILY_BUDGET: u32 = 500;
 /// Share of the daily budget kept for commands when no reserve is set.
 const COMMAND_RESERVE_SHARE: f64 = 0.1;
 
-/// What a request is for: readings stop before the budget is spent, commands may spend all of it.
+/// What a request is for: readings stop before the budget is spent; commands
+/// and safety reads (a smoke or gas detector's event log, its online flag) may
+/// spend all of it, so a busy day never hides a fire or a leak.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CallKind {
     Read,
     Command,
+    Safety,
+}
+
+/// One report from a device's log (v2.0 report-logs), with the time the device sent it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReportLog {
+    pub code: String,
+    pub value: Value,
+    pub event_time: i64,
 }
 
 const MAX_RETRIES: u32 = 3;
@@ -296,11 +307,60 @@ impl TuyaCloudClient {
         Ok(())
     }
 
+    /// Every report the device sent between two instants, oldest first, from the
+    /// v2.0 report-logs API (one call per page of up to 100, at most `max_pages`).
+    /// Unlike /status it keeps short events: an alarm that started and stopped
+    /// between two polls is still in the log. A safety read.
+    pub async fn report_logs(&self, device_id: &str, codes: &[&str], start_time: i64, end_time: i64, max_pages: u32) -> anyhow::Result<Vec<ReportLog>> {
+        let mut logs = vec![];
+        let mut last_row_key: Option<String> = None;
+        for _ in 0..max_pages.max(1) {
+            let mut path = format!("/v2.0/cloud/thing/{device_id}/report-logs?codes={}&start_time={start_time}&end_time={end_time}&size=100", codes.join(","));
+            if let Some(k) = &last_row_key {
+                path.push_str(&format!("&last_row_key={k}"));
+            }
+            let r = self.call("getReportLogs", "report logs", "GET", &path, None, MAX_RETRIES, CallKind::Safety).await?;
+            logs.extend(parse_report_logs(&r));
+            let next = r.get("last_row_key").and_then(Value::as_str).filter(|k| !k.is_empty());
+            match (r.get("has_more").and_then(Value::as_bool), next) {
+                (Some(true), Some(k)) => last_row_key = Some(k.to_string()),
+                _ => break,
+            }
+        }
+        logs.sort_by_key(|l| l.event_time);
+        Ok(logs)
+    }
+
+    /// Whether the cloud sees the device online right now (a safety read: a gas
+    /// detector going offline must be noticed on a busy day too).
+    pub async fn device_online(&self, device_id: &str) -> anyhow::Result<bool> {
+        let r = self.call("getOnline", "device info", "GET", &format!("/v1.0/devices/{device_id}"), None, MAX_RETRIES, CallKind::Safety).await?;
+        Ok(r.get("online").and_then(Value::as_bool) == Some(true))
+    }
+
     /// Devices linked to the cloud project. `retries: 0` = a single request.
     pub async fn list_devices(&self, retries: u32) -> anyhow::Result<Vec<Value>> {
         let r = self.call("listDevices", "list", "GET", "/v1.0/iot-01/associated-users/devices", None, retries, CallKind::Read).await?;
         Ok(r.get("devices").and_then(Value::as_array).cloned().unwrap_or_default())
     }
+}
+
+/// The `logs` of one report-logs page; entries without a code or a numeric time are skipped.
+pub fn parse_report_logs(r: &Value) -> Vec<ReportLog> {
+    r.get("logs")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|l| {
+                    Some(ReportLog {
+                        code: l.get("code")?.as_str()?.to_string(),
+                        value: l.get("value").cloned().unwrap_or(Value::Null),
+                        event_time: l.get("event_time")?.as_i64()?,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub fn parse_status(r: &Value) -> Vec<DpStatus> {
@@ -639,6 +699,45 @@ mod tests {
         );
         // Body hash of an empty body is SHA-256("").
         assert_eq!(hex::encode(Sha256::digest(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    }
+
+    /// Answers report-logs pages in turn and records the paths asked for.
+    struct Pages {
+        pages: Mutex<Vec<Value>>,
+        paths: Mutex<Vec<String>>,
+    }
+    impl Transport for Pages {
+        fn request<'a>(&'a self, _m: &'a str, p: &'a str, _b: Option<Value>) -> BoxFuture<'a, anyhow::Result<Value>> {
+            Box::pin(async move {
+                self.paths.lock().unwrap().push(p.to_string());
+                let mut pages = self.pages.lock().unwrap();
+                let page = if pages.is_empty() { json!({"logs": [], "has_more": false}) } else { pages.remove(0) };
+                Ok(json!({"success": true, "result": page}))
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn report_logs_follow_the_pages_oldest_first_and_may_spend_the_command_reserve() {
+        let pages = Arc::new(Pages {
+            pages: Mutex::new(vec![
+                json!({"logs": [{"code": "smoke_sensor_status", "value": "alarm", "event_time": 300}, {"code": "bad"}], "has_more": true, "last_row_key": "K1"}),
+                json!({"logs": [{"code": "battery_state", "value": "high", "event_time": 100}], "has_more": false}),
+            ]),
+            paths: Mutex::new(vec![]),
+        });
+        // Budget 10, 3 kept for commands, 7 already spent by readings: a reading would be refused.
+        let c = TuyaCloudClient::new(pages.clone(), 10, Some(Arc::new(Saves { saved: Some((today(), 7)), ..Default::default() }) as Arc<dyn UsageStore>)).with_command_reserve(3);
+        assert!(c.device_status("d").await.is_err());
+        let logs = c.report_logs("dev1", &["smoke_sensor_status", "battery_state"], 1, 2, 5).await.unwrap();
+        assert_eq!(logs.iter().map(|l| (l.code.as_str(), l.event_time)).collect::<Vec<_>>(), [("battery_state", 100), ("smoke_sensor_status", 300)]);
+        let paths = pages.paths.lock().unwrap().clone();
+        assert_eq!(paths[0], "/v2.0/cloud/thing/dev1/report-logs?codes=smoke_sensor_status,battery_state&start_time=1&end_time=2&size=100");
+        assert!(paths[1].ends_with("&last_row_key=K1"), "{}", paths[1]);
+        // The online check is a safety read too.
+        pages.pages.lock().unwrap().push(json!({"online": true, "id": "dev1"}));
+        assert!(c.device_online("dev1").await.unwrap());
+        assert_eq!(c.usage().calls, 10);
     }
 
     #[test]

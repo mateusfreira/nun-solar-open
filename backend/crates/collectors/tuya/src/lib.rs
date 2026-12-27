@@ -1,8 +1,10 @@
 //! Tuya connector: cloud OpenAPI client (signed, with a persisted daily call
 //! budget), LAN client (protocol 3.3 / 3.4), UDP discovery, and the
 //! collector (local polling with cloud fallback, shadow-properties
-//! augmentation for custom DPs, water-quality mapping).
+//! augmentation for custom DPs, water-quality mapping), and smoke / gas
+//! detectors read through the cloud event log (`alarm_log`).
 
+pub mod alarm_log;
 pub mod cloud;
 pub mod collector;
 pub mod local;
@@ -17,7 +19,8 @@ pub mod switch_hub;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
-pub use cloud::{TuyaCloudClient, TuyaQuotaError, UsageStore, DEFAULT_TUYA_DAILY_BUDGET};
+pub use alarm_log::{is_alarm_category, GAS_CATEGORY, SMOKE_CATEGORY};
+pub use cloud::{ReportLog, TuyaCloudClient, TuyaQuotaError, UsageStore, DEFAULT_TUYA_DAILY_BUDGET};
 pub use collector::{OnStatus, TuyaCollector, TuyaFallback};
 pub use local::{LocalOptions, TuyaLocalClient};
 pub use scanner::{scan_local_devices, ScannedTuyaDevice};

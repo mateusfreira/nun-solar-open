@@ -145,6 +145,9 @@ fn found_devices(
         let lan = on_lan.get(id);
         let local_key = d.get("local_key").and_then(Value::as_str).filter(|s| !s.is_empty());
         let name = d.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or("Tuya device");
+        let category = d.get("category").and_then(Value::as_str).unwrap_or("");
+        // Smoke and gas detectors are read through the cloud event log, never on the network.
+        let alarm = nunsolar_tuya::is_alarm_category(category);
         for button in plan_switch_channels(name, d.get("status").unwrap_or(&Value::Null)) {
             let code = button.switch_code.as_deref();
             let added = rows.iter().find(|x| same_button(tuya_info(x, "switchCode"), code)).map(|x| (*x).clone());
@@ -152,6 +155,7 @@ fn found_devices(
             // cloud reports is usually the home's public one. The buttons of one switch
             // are read the same way: a new one follows those already added.
             let mode: &'static str = match added.as_ref().or(rows.first().copied()) {
+                _ if alarm => "cloud",
                 Some(a) if tuya_info(a, "type") == Some("tuya_local") => "local",
                 Some(_) => "cloud",
                 None if lan.is_some() && local_key.is_some() => "local",
@@ -165,6 +169,7 @@ fn found_devices(
                     }
                     ci
                 }
+                _ if alarm => json!({"type": "tuya_cloud", "deviceId": id, "category": category}),
                 _ => json!({"type": "tuya_cloud", "deviceId": id}),
             };
             if let Some(code) = code {
@@ -336,20 +341,23 @@ mod tests {
             json!({"id": "A", "name": "Fridge plug", "category": "cz", "online": true, "local_key": "key-A", "ip": "203.0.113.9"}),
             json!({"id": "B", "name": "Pump", "category": "cz", "online": true, "local_key": "key-B", "ip": "203.0.113.9"}),
             json!({"id": "C", "name": " ", "category": "ywbj", "online": false, "local_key": "", "ip": ""}),
+            json!({"id": "G", "name": "Gas sensor", "category": "rqbj", "online": true, "local_key": "key-G", "ip": "203.0.113.9"}),
         ];
-        let on_lan: HashMap<_, _> = [heard("A", "192.168.1.20", "3.4"), heard("C", "192.168.1.22", "3.3")].into_iter().collect();
+        let on_lan: HashMap<_, _> = [heard("A", "192.168.1.20", "3.4"), heard("C", "192.168.1.22", "3.3"), heard("G", "192.168.1.23", "3.5")].into_iter().collect();
         let stored = row("old-cloud", "tuya_plug", json!({"type": "tuya_cloud", "deviceId": "Z"}), "Z");
         let (found, warnings) = found_devices(&cloud, &on_lan, &[stored], &settings("60"));
         let rows: Vec<(&str, &str, &str, &Value)> = found.iter().map(|f| (f.name.as_str(), f.kind.as_str(), f.mode.unwrap(), &f.connection_info)).collect();
         assert_eq!(rows, [
             ("Fridge plug", "tuya_plug", "local", &json!({"type": "tuya_local", "deviceId": "A", "localKey": "key-A", "ip": "192.168.1.20", "protocolVersion": "3.4"})),
             ("Pump", "tuya_plug", "cloud", &json!({"type": "tuya_cloud", "deviceId": "B"})),
-            ("Tuya device", "tuya_sensor", "cloud", &json!({"type": "tuya_cloud", "deviceId": "C"})),
+            // Smoke and gas detectors: through the cloud event log, even when heard on the network.
+            ("Tuya device", "tuya_sensor", "cloud", &json!({"type": "tuya_cloud", "deviceId": "C", "category": "ywbj"})),
+            ("Gas sensor", "tuya_sensor", "cloud", &json!({"type": "tuya_cloud", "deviceId": "G", "category": "rqbj"})),
         ]);
-        // 2 new cloud devices + 1 already read that way = 3 × 288 = 864, over the 500 budget.
+        // 3 new cloud devices + 1 already read that way = 4 × 288 = 1152, over the 500 budget.
         let message = warnings[0]["message"].as_str().unwrap();
-        assert!(message.contains("2 devices were not found on this network"), "{message}");
-        assert!(message.contains("With the 1 already read that way, that is about 864 calls a day (288 per device) against a daily budget of 500"), "{message}");
+        assert!(message.contains("3 devices were not found on this network"), "{message}");
+        assert!(message.contains("With the 1 already read that way, that is about 1152 calls a day (288 per device) against a daily budget of 500"), "{message}");
         assert!(message.contains("over the budget"), "{message}");
     }
 

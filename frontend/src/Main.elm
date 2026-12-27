@@ -232,6 +232,7 @@ navGroups : List ( String, List NavItem )
 navGroups =
     [ ( "nav.group.monitor"
       , [ NavItem EnergyFlow "energyflow" "M13 10V3L4 14h7v7l9-11h-7z M3 20h4 M17 20h4" "Energy Flow" "Live flow & storage"
+        , NavItem Safety "safety" "M12 2l8 3v6c0 5-3.5 9.5-8 11-4.5-1.5-8-6-8-11V5l8-3z M12 8c1.5 2 2.5 3 2.5 4.5a2.5 2.5 0 01-5 0C9.5 11 10.5 10 12 8z" "Safety" "Smoke and temperatures"
         , NavItem Dashboard "dashboard" "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" "Dashboard" "Energy overview"
         , NavItem Central "central" "M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7m6-3v13" "Central Dashboard" "Map-first one view"
         , NavItem DeviceMap "devicemap" "M17.657 16.657L13.414 20.9a2 2 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0zM15 11a3 3 0 11-6 0 3 3 0 016 0z" "Device Map" "Place devices on the house"

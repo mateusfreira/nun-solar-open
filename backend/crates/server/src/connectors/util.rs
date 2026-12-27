@@ -54,6 +54,9 @@ impl Host for ServerHost {
     fn timezone(&self) -> String {
         self.store.setting("timezone").ok().flatten().filter(|t| !t.is_empty()).unwrap_or_else(|| self.default_timezone.clone())
     }
+    fn latest_readings(&self, device_id: &str) -> Vec<(String, f64, i64)> {
+        self.store.latest_by_device(device_id).unwrap_or_default().into_iter().map(|r| (r.metric_name, r.value, r.timestamp)).collect()
+    }
 }
 
 struct FnCollector<F>(F);
