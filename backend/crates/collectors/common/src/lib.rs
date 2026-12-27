@@ -38,6 +38,11 @@ pub trait Host: Send + Sync {
     fn update_device(&self, device: &Device);
     /// The configured IANA timezone.
     fn timezone(&self) -> String;
+    /// The latest stored reading of each metric of a device: (metric, value, timestamp ms).
+    /// A collector resumes from it after a restart (e.g. a smoke detector's event log).
+    fn latest_readings(&self, _device_id: &str) -> Vec<(String, f64, i64)> {
+        vec![]
+    }
 }
 
 pub type HostRef = Arc<dyn Host>;

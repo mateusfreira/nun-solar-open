@@ -19,6 +19,7 @@ import Pages.Maintenance
 import Pages.Cameras
 import Pages.Payback
 import Pages.Rules
+import Pages.Safety
 import Pages.Events
 import Pages.Settings
 import Pages.Tv
@@ -42,6 +43,7 @@ type PageModel
     | CamerasPage Pages.Cameras.Model
     | PaybackPage Pages.Payback.Model
     | RulesPage Pages.Rules.Model
+    | SafetyPage Pages.Safety.Model
     | EventsPage Pages.Events.Model
     | SettingsPage Pages.Settings.Model
     | TvPage Pages.Tv.Model
@@ -63,6 +65,7 @@ type PageMsg
     | CamerasMsg Pages.Cameras.Msg
     | PaybackMsg Pages.Payback.Msg
     | RulesMsg Pages.Rules.Msg
+    | SafetyMsg Pages.Safety.Msg
     | EventsMsg Pages.Events.Msg
     | SettingsMsg Pages.Settings.Msg
     | TvMsg Pages.Tv.Msg
@@ -120,6 +123,9 @@ initPage shared isTv tab =
             Rules ->
                 Pages.Rules.init shared |> Tuple.mapBoth RulesPage (Cmd.map RulesMsg)
 
+            Safety ->
+                Pages.Safety.init shared |> Tuple.mapBoth SafetyPage (Cmd.map SafetyMsg)
+
             Events ->
                 Pages.Events.init shared |> Tuple.mapBoth EventsPage (Cmd.map EventsMsg)
 
@@ -174,6 +180,9 @@ updatePage shared msg page =
 
         ( RulesMsg m, RulesPage pm ) ->
             Pages.Rules.update shared m pm |> wrap3 RulesPage RulesMsg
+
+        ( SafetyMsg m, SafetyPage pm ) ->
+            Pages.Safety.update shared m pm |> wrap3 SafetyPage SafetyMsg
 
         ( EventsMsg m, EventsPage pm ) ->
             Pages.Events.update shared m pm |> wrap3 EventsPage EventsMsg
@@ -241,6 +250,9 @@ viewPage shared page =
         RulesPage m ->
             Html.map RulesMsg (Pages.Rules.view shared m)
 
+        SafetyPage m ->
+            Html.map SafetyMsg (Pages.Safety.view shared m)
+
         EventsPage m ->
             Html.map EventsMsg (Pages.Events.view shared m)
 
@@ -299,6 +311,9 @@ subsPage shared page =
         RulesPage m ->
             Sub.map RulesMsg (Pages.Rules.subscriptions shared m)
 
+        SafetyPage m ->
+            Sub.map SafetyMsg (Pages.Safety.subscriptions shared m)
+
         EventsPage m ->
             Sub.map EventsMsg (Pages.Events.subscriptions shared m)
 
@@ -356,6 +371,9 @@ eventPage e page =
 
         RulesPage _ ->
             Pages.Rules.onEvent e |> Maybe.map RulesMsg
+
+        SafetyPage _ ->
+            Pages.Safety.onEvent e |> Maybe.map SafetyMsg
 
         EventsPage _ ->
             Pages.Events.onEvent e |> Maybe.map EventsMsg

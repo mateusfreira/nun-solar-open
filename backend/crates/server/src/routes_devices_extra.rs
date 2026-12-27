@@ -102,6 +102,14 @@ fn str_field<'a>(body: &'a Value, key: &str) -> &'a str {
 /// same way: a new one follows `sibling`, a row of the same Tuya device.
 pub fn tuya_add_connection(body: &Value, sibling: Option<&Device>, cloud_configured: bool) -> Result<Value, &'static str> {
     let (id, key, ip, category) = (str_field(body, "tuyaDeviceId"), str_field(body, "localKey"), str_field(body, "ip"), str_field(body, "category"));
+    // Smoke and gas detectors are read through the cloud event log, so no alarm is skipped
+    // between two polls; a smoke alarm also sleeps and never answers on the network.
+    if nunsolar_tuya::is_alarm_category(category) {
+        if !cloud_configured {
+            return Err("Smoke and gas detectors are read through the Tuya cloud, and the Tuya cloud keys are not configured.");
+        }
+        return Ok(json!({"type": "tuya_cloud", "deviceId": id, "category": category}));
+    }
     // Anything that is not a relay code is ignored instead of stored.
     let switch_code = Some(str_field(body, "switchCode")).filter(|c| nunsolar_tuya::is_relay_code(c));
     let cloud = ip.is_empty() || switch_code.and(sibling).map_or(false, |s| s.connection_type() == "tuya_cloud");
@@ -1059,6 +1067,14 @@ mod tests {
         assert_eq!(add(body, Some(&sibling), true), Ok(json!({"type": "tuya_cloud", "deviceId": "gang", "category": "kg", "switchCode": "switch_2"})));
         // Anything that is not a relay code is ignored instead of stored.
         assert_eq!(add(json!({"tuyaDeviceId": "z1", "switchCode": "child_lock; drop"}), None, true), Ok(json!({"type": "tuya_cloud", "deviceId": "z1"})));
+        // Smoke and gas detectors: the cloud, with their category and nothing else, even with a key and an address.
+        for category in ["ywbj", "rqbj"] {
+            assert_eq!(
+                add(json!({"tuyaDeviceId": "eb46", "localKey": "k", "ip": "192.168.1.70", "category": category, "switchCode": "switch_1"}), None, true),
+                Ok(json!({"type": "tuya_cloud", "deviceId": "eb46", "category": category}))
+            );
+            assert!(add(json!({"tuyaDeviceId": "eb46", "category": category}), None, false).unwrap_err().contains("cloud keys are not configured"));
+        }
     }
 
     #[test]

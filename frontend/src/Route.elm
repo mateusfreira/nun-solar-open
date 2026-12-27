@@ -7,6 +7,7 @@ Unknown paths open the Energy Flow home.
 
 type Tab
     = EnergyFlow
+    | Safety
     | Dashboard
     | Central
     | DeviceMap
@@ -27,7 +28,7 @@ type Tab
 
 all : List Tab
 all =
-    [ EnergyFlow, Dashboard, Central, DeviceMap, Planner, OffGrid, TvCast, GettingStarted, Devices, AddDevice, Library, Maintenance, Cameras, Payback, Rules, Events, Settings ]
+    [ EnergyFlow, Safety, Dashboard, Central, DeviceMap, Planner, OffGrid, TvCast, GettingStarted, Devices, AddDevice, Library, Maintenance, Cameras, Payback, Rules, Events, Settings ]
 
 
 toPath : Tab -> String
@@ -35,6 +36,9 @@ toPath tab =
     case tab of
         EnergyFlow ->
             "/"
+
+        Safety ->
+            "/safety"
 
         Dashboard ->
             "/dashboard"
