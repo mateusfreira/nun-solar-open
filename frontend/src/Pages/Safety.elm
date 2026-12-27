@@ -1,7 +1,8 @@
 module Pages.Safety exposing (Model, Msg, init, onEvent, subscriptions, update, view)
 
-{-| The Safety page (/safety): a banner, the gas detectors, the smoke detectors
-and every temperature NunSolar reads, with the Telegram alerts that watch
+{-| The Safety page (/safety): a status hero (the all-clear/alarm line and one
+tile each for gas, smoke and temperatures), the gas and smoke detectors side
+by side, and every temperature NunSolar reads, with the Telegram alerts that watch
 them. The detectors (Tuya `rqbj` gas + CO, `ywbj` smoke) are read through
 their cloud event logs, so every alarm is in the history. One button per
 detector turns on its missing alerts; a temperature alert is set, changed or
@@ -11,8 +12,8 @@ every change. Pure logic lives in `Pages.Safety.Model`.
 
 import Api exposing (Device)
 import Dict exposing (Dict)
-import Html exposing (Html, article, button, dd, div, dl, dt, form, h1, h2, h3, h4, header, input, label, li, ol, p, section, small, span, strong, table, tbody, td, text, th, thead, tr, ul)
-import Html.Attributes exposing (attribute, autofocus, class, colspan, disabled, step, title, type_, value)
+import Html exposing (Html, article, b, button, details, div, form, h1, h2, h3, h4, header, i, input, label, li, ol, p, section, small, span, strong, summary, table, tbody, td, text, th, thead, tr, ul)
+import Html.Attributes exposing (attribute, autofocus, class, colspan, disabled, property, step, style, title, type_, value)
 import Html.Events exposing (onClick, onInput, onSubmit)
 import Http
 import I18n exposing (Locale(..))
@@ -466,48 +467,123 @@ num =
     String.fromFloat
 
 
+icon : List (Svg.Svg msg) -> Html msg
+icon paths =
+    Svg.svg [ SA.viewBox "0 0 24 24", attribute "aria-hidden" "true", SA.class "sf-icon" ] paths
+
+
 smokeIcon : Html msg
 smokeIcon =
-    Svg.svg [ SA.viewBox "0 0 24 24", attribute "aria-hidden" "true", SA.class "sf-smoke-icon" ]
-        [ Svg.circle [ SA.cx "12", SA.cy "12", SA.r "9" ] [], Svg.circle [ SA.cx "12", SA.cy "12", SA.r "3" ] [] ]
+    icon [ Svg.circle [ SA.cx "12", SA.cy "12", SA.r "9" ] [], Svg.circle [ SA.cx "12", SA.cy "12", SA.r "3" ] [] ]
 
 
 gasIcon : Html msg
 gasIcon =
-    Svg.svg [ SA.viewBox "0 0 24 24", attribute "aria-hidden" "true", SA.class "sf-smoke-icon" ]
-        [ Svg.path [ SA.d "M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-2 1-4 2-5 0 2 1 3 2 3 0-3 1-6 2-9z" ] [] ]
+    icon [ Svg.path [ SA.d "M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-2 1-4 2-5 0 2 1 3 2 3 0-3 1-6 2-9z" ] [] ]
 
 
-fact : String -> String -> Bool -> List (Html msg) -> Html msg
-fact label tid bad content =
-    div []
-        [ dt [] [ text label ]
-        , dd
-            [ testid tid
-            , class
-                (if bad then
-                    "sf-bad"
-
-                 else
-                    ""
-                )
-            ]
-            content
-        ]
+thermoIcon : Html msg
+thermoIcon =
+    icon [ Svg.path [ SA.d "M10 4a2 2 0 0 1 4 0v10a4 4 0 1 1-4 0z" ] [], Svg.path [ SA.d "M12 9v7" ] [] ]
 
 
-statusLine : String -> Level -> String -> Html msg
-statusLine tid level status =
-    strong
-        ([ class "sf-smoke-status", testid tid ]
-            ++ (if level == Alarm then
-                    [ attribute "role" "alert" ]
+heroIcon : Level -> Html msg
+heroIcon level =
+    Svg.svg [ SA.viewBox "0 0 24 24", attribute "aria-hidden" "true", SA.class "sf-hero-icon" ]
+        (Svg.path [ SA.d "M12 2.5 4 5.5v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10v-6z" ] []
+            :: (if level == Clear then
+                    [ Svg.path [ SA.d "m8.5 12 2.5 2.5 4.5-5" ] [] ]
 
                 else
-                    []
+                    [ Svg.path [ SA.d "M12 7.5v6" ] [], Svg.path [ SA.d "M12 16.5v.5" ] [] ]
                )
         )
-        [ text status ]
+
+
+type alias Check msg =
+    { label : String
+    , value : List (Html msg)
+    , testid : String
+    , bad : Bool
+    , unknown : Bool -- the value is "—": no data yet
+    }
+
+
+{-| A check whose value is plain text ("—" means unknown).
+-}
+textCheck : String -> String -> String -> Bool -> Check msg
+textCheck label tid v bad =
+    { label = label, value = [ text v ], testid = tid, bad = bad, unknown = v == "—" }
+
+
+checks : List (Check msg) -> Html msg
+checks items =
+    ul [ class "sf-checks" ]
+        (items
+            |> List.map
+                (\c ->
+                    li
+                        [ class
+                            (if c.bad then
+                                "is-bad"
+
+                             else if c.unknown then
+                                "is-unknown"
+
+                             else
+                                ""
+                            )
+                        ]
+                        [ span [ class "sf-check-ico", attribute "aria-hidden" "true" ]
+                            [ text
+                                (if c.bad then
+                                    "!"
+
+                                 else if c.unknown then
+                                    "?"
+
+                                 else
+                                    "✓"
+                                )
+                            ]
+                        , span [ class "sf-check-label" ] [ text c.label ]
+                        , span [ class "sf-check-value", testid c.testid ] c.value
+                        ]
+                )
+        )
+
+
+cardHead : Html msg -> String -> String -> String -> Level -> String -> String -> Bool -> Html msg
+cardHead ico name status statusTid level reportTid report reportBad =
+    header [ class "sf-card-head" ]
+        [ span [ class "sf-icon-wrap" ] [ ico ]
+        , div [ class "sf-card-title" ]
+            [ h3 [] [ text name ]
+            , strong
+                ([ class "sf-status", testid statusTid ]
+                    ++ (if level == Alarm then
+                            [ attribute "role" "alert" ]
+
+                        else
+                            []
+                       )
+                )
+                [ text status ]
+            ]
+        , span
+            [ class
+                ("sf-report"
+                    ++ (if reportBad then
+                            " is-bad"
+
+                        else
+                            ""
+                       )
+                )
+            , testid reportTid
+            ]
+            [ text report ]
+        ]
 
 
 historySection : Shared -> String -> String -> String -> Maybe History -> (M.AlarmStart -> String) -> Html msg
@@ -515,58 +591,134 @@ historySection shared tid titleKey noneKey history line =
     let
         t =
             Shared.t shared
+
+        status txt =
+            span [ class "sf-muted" ] [ text txt ]
+
+        ( note, list ) =
+            case history of
+                Nothing ->
+                    ( status "…", [] )
+
+                Just Failed ->
+                    ( status (t "safety.smoke.historyError"), [] )
+
+                Just (Loaded []) ->
+                    ( status (t noneKey), [] )
+
+                Just (Loaded l) ->
+                    ( text "", [ ol [] (List.take 8 l |> List.map (\h -> li [] [ text (line h) ])) ] )
     in
     section [ class "sf-history", testid tid ]
-        [ h4 [] [ text (t titleKey) ]
-        , case history of
-            Nothing ->
-                p [ class "sf-muted" ] [ text "…" ]
-
-            Just Failed ->
-                p [ class "sf-muted" ] [ text (t "safety.smoke.historyError") ]
-
-            Just (Loaded []) ->
-                p [ class "sf-muted" ] [ text (t noneKey) ]
-
-            Just (Loaded l) ->
-                ol [] (List.take 8 l |> List.map (\h -> li [] [ text (line h) ]))
-        ]
+        (div [ class "sf-history-head" ] [ h4 [] [ text (t titleKey) ], note ] :: list)
 
 
-alertsSection : Shared -> Model -> String -> String -> List ( String, Maybe Rule, String ) -> Msg -> Html Msg
-alertsSection shared model tid createTid alerts onCreate =
+{-| The Telegram alerts folded into one line ("7 of 7 on"); open by itself while some are off.
+-}
+alertsSection : Shared -> Model -> String -> String -> String -> List ( String, Maybe Rule, String ) -> Msg -> Html Msg
+alertsSection shared model tid countTid createTid alerts onCreate =
     let
+        n =
+            List.length alerts
+
+        on =
+            M.alertsOn (List.map (\( _, r, _ ) -> r) alerts)
+
         missing =
-            List.filter (\( _, r, _ ) -> r |> Maybe.map (.enabled >> not) |> Maybe.withDefault True) alerts
+            n - on
     in
-    section [ class "sf-alerts", testid tid ]
-        [ h4 [] [ text (Shared.t shared "safety.alertsTitle") ]
-        , ul []
-            (alerts
-                |> List.map
-                    (\( itemTid, rule, label ) ->
-                        let
-                            on =
-                                rule |> Maybe.map .enabled |> Maybe.withDefault False
-                        in
-                        li [ testid itemTid, attribute "data-on" (if on then "1" else "0") ]
-                            [ span [ class (if on then "sf-on" else "sf-off"), attribute "aria-hidden" "true" ] [ text (if on then "●" else "○") ]
-                            , text label
-                            ]
-                    )
-            )
-        , if List.isEmpty missing then
+    div [ class "sf-alerts-wrap" ]
+        [ details
+            [ class
+                ("sf-alerts"
+                    ++ (if missing > 0 then
+                            " is-missing"
+
+                        else
+                            ""
+                       )
+                )
+            , testid tid
+            , property "open" (E.bool (missing > 0))
+            ]
+            [ summary []
+                [ span [ class "sf-alerts-dot", attribute "aria-hidden" "true" ] []
+                , span [] [ text (Shared.t shared "safety.alertsTitle") ]
+                , b [ testid countTid ] [ text (Shared.tv shared "safety.alertsOn" [ ( "on", String.fromInt on ), ( "n", String.fromInt n ) ]) ]
+                ]
+            , ul []
+                (alerts
+                    |> List.map
+                        (\( itemTid, rule, label ) ->
+                            let
+                                isOn =
+                                    rule |> Maybe.map .enabled |> Maybe.withDefault False
+                            in
+                            li [ testid itemTid, attribute "data-on" (if isOn then "1" else "0") ]
+                                [ span [ class (if isOn then "sf-on" else "sf-off"), attribute "aria-hidden" "true" ] [ text (if isOn then "●" else "○") ]
+                                , text label
+                                ]
+                        )
+                )
+            ]
+        , if missing == 0 then
             text ""
 
           else
             button [ type_ "button", class "sf-btn", disabled (model.busy || model.rules == Nothing), onClick onCreate, testid createTid ]
-                [ text (Shared.tv shared "safety.alertsCreate" [ ( "n", String.fromInt (List.length missing) ) ]) ]
+                [ text (Shared.tv shared "safety.alertsCreate" [ ( "n", String.fromInt missing ) ]) ]
         ]
 
 
 missingKinds : List ( String, Maybe Rule ) -> List String
 missingKinds =
     List.filter (\( _, r ) -> r |> Maybe.map (.enabled >> not) |> Maybe.withDefault True) >> List.map Tuple.first
+
+
+smokeStatus : Shared -> SmokeState -> String
+smokeStatus shared s =
+    case s.level of
+        Alarm ->
+            Shared.t shared "safety.smoke.alarm"
+
+        Unknown ->
+            Shared.t shared "safety.smoke.unknown"
+
+        _ ->
+            Shared.t shared "safety.smoke.clear"
+
+
+gasStatus : Shared -> GasState -> String
+gasStatus shared g =
+    let
+        t =
+            Shared.t shared
+    in
+    if g.gasAlarm == Just True then
+        t "safety.gas.alarm"
+
+    else if g.coAlarm == Just True then
+        t "safety.gas.coAlarm"
+
+    else if g.level == Unknown then
+        t "safety.gas.unknown"
+
+    else if g.online == Just False then
+        t "safety.gas.offline"
+
+    else if g.preheat then
+        t "safety.gas.preheat"
+
+    else if (g.gasLevel |> Maybe.map ((/=) 0) |> Maybe.withDefault False) then
+        Shared.tv shared "safety.gas.some" [ ( "v", g.gasLevel |> Maybe.map num |> Maybe.withDefault "" ) ]
+
+    else
+        t "safety.gas.clear"
+
+
+reportText : Shared -> Maybe Int -> String
+reportText shared at =
+    at |> Maybe.map (ago shared) |> Maybe.withDefault (Shared.t shared "safety.smoke.never")
 
 
 smokeCard : Shared -> Model -> SmokeState -> Html Msg
@@ -581,27 +733,16 @@ smokeCard shared model s =
         rules =
             Maybe.withDefault [] model.rules
 
-        status =
-            case s.level of
-                Alarm ->
-                    t "safety.smoke.alarm"
-
-                Unknown ->
-                    t "safety.smoke.unknown"
-
-                _ ->
-                    t "safety.smoke.clear"
-
         battery =
             case s.battery of
                 Nothing ->
                     "—"
 
-                Just b ->
-                    if b == 1 then
+                Just bat ->
+                    if bat == 1 then
                         t "safety.smoke.battery.low"
 
-                    else if b == 2 then
+                    else if bat == 2 then
                         t "safety.smoke.battery.middle"
 
                     else
@@ -620,23 +761,23 @@ smokeCard shared model s =
 
                 Just False ->
                     t no
+
+        faulty =
+            Maybe.map ((/=) 0) s.fault
     in
-    article [ class ("sf-smoke sf-" ++ M.levelName s.level), testid ("sf-smoke-" ++ id), attribute "data-level" (M.levelName s.level) ]
-        [ header [] [ smokeIcon, div [] [ h3 [] [ text s.device.name ], statusLine ("sf-smoke-status-" ++ id) s.level status ] ]
-        , dl [ class "sf-facts" ]
-            [ fact (t "safety.smoke.batteryLabel") ("sf-smoke-battery-" ++ id) (s.battery == Just 1) [ text battery ]
-            , fact (t "safety.smoke.tamperLabel") ("sf-smoke-tamper-" ++ id) False [ text (yesNo s.tamper "safety.smoke.tamper.on" "safety.smoke.tamper.off") ]
-            , fact (t "safety.smoke.faultLabel") ("sf-smoke-fault-" ++ id) (s.fault |> Maybe.map ((/=) 0) |> Maybe.withDefault False) [ text (yesNo (Maybe.map ((/=) 0) s.fault) "safety.smoke.fault.yes" "safety.smoke.fault.no") ]
-            , fact (t "safety.smoke.reportLabel")
-                ("sf-smoke-report-" ++ id)
-                (s.silent && s.lastReportAt /= Nothing)
-                [ text (s.lastReportAt |> Maybe.map (ago shared) |> Maybe.withDefault (t "safety.smoke.never")) ]
+    article [ class ("sf-card sf-" ++ M.levelName s.level), testid ("sf-smoke-" ++ id), attribute "data-level" (M.levelName s.level) ]
+        [ cardHead smokeIcon s.device.name (smokeStatus shared s) ("sf-smoke-status-" ++ id) s.level ("sf-smoke-report-" ++ id) (reportText shared s.lastReportAt) (s.silent && s.lastReportAt /= Nothing)
+        , checks
+            [ textCheck (t "safety.smoke.batteryLabel") ("sf-smoke-battery-" ++ id) battery (s.battery == Just 1)
+            , textCheck (t "safety.smoke.tamperLabel") ("sf-smoke-tamper-" ++ id) (yesNo s.tamper "safety.smoke.tamper.on" "safety.smoke.tamper.off") (s.tamper == Just True)
+            , textCheck (t "safety.smoke.faultLabel") ("sf-smoke-fault-" ++ id) (yesNo faulty "safety.smoke.fault.yes" "safety.smoke.fault.no") (faulty == Just True)
             ]
         , problemsList ("sf-smoke-problems-" ++ id) (List.map t s.problems)
         , historySection shared ("sf-smoke-history-" ++ id) "safety.smoke.historyTitle" "safety.smoke.historyNone" (deviceHistory model id [ "smoke_alarm" ]) (\h -> whenText shared h.at)
         , alertsSection shared
             model
             ("sf-smoke-alerts-" ++ id)
+            ("sf-alerts-count-" ++ id)
             ("sf-alerts-create-" ++ id)
             (alerts |> List.map (\( k, r ) -> ( "sf-alert-" ++ k ++ "-" ++ id, r, t ("safety.alert." ++ k) )))
             (CreateSmoke s (missingKinds alerts))
@@ -650,6 +791,43 @@ problemsList tid problems =
 
     else
         ul [ class "sf-problems", testid tid ] (List.map (\x -> li [] [ text x ]) problems)
+
+
+{-| The gas level against a 0–20 % LEL bar with the 5 % alert mark.
+-}
+gasGaugeView : Shared -> GasState -> Html msg
+gasGaugeView shared g =
+    let
+        t =
+            Shared.t shared
+
+        pct =
+            clamp 0 100 (Maybe.withDefault 0 g.gasLevel)
+
+        ( fill, tone ) =
+            M.gasGauge g
+
+        scale =
+            Shared.tv shared "safety.gas.scale" [ ( "v", num M.gasWarnLel ) ]
+    in
+    div [ class ("sf-gauge" ++ tone) ]
+        [ div [ class "sf-gauge-top" ]
+            [ span [ class "sf-gauge-label" ] [ text (t "safety.gas.levelLabel") ]
+            , span [ class "sf-gauge-value", testid ("sf-gas-level-" ++ g.device.id) ] [ text (g.gasLevel |> Maybe.map (\v -> num v ++ " % LEL") |> Maybe.withDefault "—") ]
+            ]
+        , div
+            [ class "sf-gauge-bar"
+            , attribute "role" "meter"
+            , attribute "aria-valuemin" "0"
+            , attribute "aria-valuemax" "100"
+            , attribute "aria-valuenow" (num pct)
+            , attribute "aria-label" (t "safety.gas.levelLabel")
+            ]
+            [ span [ class "sf-gauge-fill", style "width" (num fill ++ "%") ] []
+            , span [ class "sf-gauge-mark", style "left" (num (M.gasWarnLel / 20 * 100) ++ "%"), title scale ] []
+            ]
+        , div [ class "sf-gauge-scale" ] [ span [] [ text "0" ], span [] [ text scale ], span [] [ text "20 %" ] ]
+        ]
 
 
 gasCard : Shared -> Model -> GasState -> Html Msg
@@ -666,31 +844,6 @@ gasCard shared model g =
 
         rules =
             Maybe.withDefault [] model.rules
-
-        some =
-            g.gasLevel |> Maybe.map ((/=) 0) |> Maybe.withDefault False
-
-        status =
-            if g.gasAlarm == Just True then
-                t "safety.gas.alarm"
-
-            else if g.coAlarm == Just True then
-                t "safety.gas.coAlarm"
-
-            else if g.level == Unknown then
-                t "safety.gas.unknown"
-
-            else if g.online == Just False then
-                t "safety.gas.offline"
-
-            else if g.preheat then
-                t "safety.gas.preheat"
-
-            else if some then
-                tv "safety.gas.some" [ ( "v", g.gasLevel |> Maybe.map num |> Maybe.withDefault "" ) ]
-
-            else
-                t "safety.gas.clear"
 
         alerts =
             M.gasAlertKinds |> List.map (\k -> ( k, M.gasRule rules k id ))
@@ -712,14 +865,14 @@ gasCard shared model g =
 
         faulty =
             g.fault |> Maybe.map ((/=) 0) |> Maybe.withDefault False
-    in
-    article [ class ("sf-smoke sf-" ++ M.levelName g.level), testid ("sf-gas-" ++ id), attribute "data-level" (M.levelName g.level) ]
-        [ header [] [ gasIcon, div [] [ h3 [] [ text g.device.name ], statusLine ("sf-gas-status-" ++ id) g.level status ] ]
-        , dl [ class "sf-facts" ]
-            [ fact (t "safety.gas.levelLabel") ("sf-gas-level-" ++ id) some [ text (g.gasLevel |> Maybe.map (\v -> num v ++ " % LEL") |> Maybe.withDefault "—") ]
-            , fact (t "safety.gas.coLabel")
-                ("sf-gas-co-" ++ id)
-                (g.coAlarm == Just True)
+
+        -- Like the original, a check with a note after its value is never "unknown".
+        co =
+            { label = t "safety.gas.coLabel"
+            , testid = "sf-gas-co-" ++ id
+            , bad = g.coAlarm == Just True
+            , unknown = False
+            , value =
                 [ text
                     (case g.coAlarm of
                         Nothing ->
@@ -738,9 +891,14 @@ gasCard shared model g =
                     Nothing ->
                         text ""
                 ]
-            , fact (t "safety.gas.onlineLabel")
-                ("sf-gas-online-" ++ id)
-                (g.online == Just False || g.silent)
+            }
+
+        online =
+            { label = t "safety.gas.onlineLabel"
+            , testid = "sf-gas-online-" ++ id
+            , bad = g.online == Just False || g.silent
+            , unknown = False
+            , value =
                 [ text
                     (case g.online of
                         Nothing ->
@@ -759,24 +917,29 @@ gasCard shared model g =
                     Nothing ->
                         text ""
                 ]
-            , fact (t "safety.gas.selfTestLabel") ("sf-gas-selftest-" ++ id) (g.selfTest == Just 0) [ text selfTest ]
-            , fact (t "safety.smoke.faultLabel")
+            }
+    in
+    article [ class ("sf-card sf-" ++ M.levelName g.level), testid ("sf-gas-" ++ id), attribute "data-level" (M.levelName g.level) ]
+        [ cardHead gasIcon g.device.name (gasStatus shared g) ("sf-gas-status-" ++ id) g.level ("sf-gas-report-" ++ id) (reportText shared g.lastReportAt) g.silent
+        , gasGaugeView shared g
+        , checks
+            [ co
+            , online
+            , textCheck (t "safety.gas.selfTestLabel") ("sf-gas-selftest-" ++ id) selfTest (g.selfTest == Just 0)
+            , textCheck (t "safety.smoke.faultLabel")
                 ("sf-gas-fault-" ++ id)
+                (case g.fault of
+                    Nothing ->
+                        "—"
+
+                    Just _ ->
+                        if faulty then
+                            t "safety.smoke.fault.yes"
+
+                        else
+                            t "safety.smoke.fault.no"
+                )
                 faulty
-                [ text
-                    (case g.fault of
-                        Nothing ->
-                            "—"
-
-                        Just _ ->
-                            if faulty then
-                                t "safety.smoke.fault.yes"
-
-                            else
-                                t "safety.smoke.fault.no"
-                    )
-                ]
-            , fact (t "safety.smoke.reportLabel") ("sf-gas-report-" ++ id) False [ text (g.lastReportAt |> Maybe.map (ago shared) |> Maybe.withDefault (t "safety.smoke.never")) ]
             ]
         , problemsList ("sf-gas-problems-" ++ id) (List.map (\k -> tv k [ ( "v", num (Maybe.withDefault 0 g.gasLevel) ) ]) g.problems)
         , historySection shared
@@ -798,6 +961,7 @@ gasCard shared model g =
         , alertsSection shared
             model
             ("sf-gas-alerts-" ++ id)
+            ("sf-gas-alerts-count-" ++ id)
             ("sf-gas-alerts-create-" ++ id)
             (alerts |> List.map (\( k, r ) -> ( "sf-gas-alert-" ++ k ++ "-" ++ id, r, tv ("safety.gasAlert." ++ k) [ ( "v", num M.gasWarnLel ) ] )))
             (CreateGas g (missingKinds alerts))
@@ -851,6 +1015,7 @@ limitCell shared model row =
                 )
 
 
+
 tempTable : Shared -> Model -> List TempRow -> Html Msg
 tempTable shared model temps =
     let
@@ -873,6 +1038,7 @@ tempTable shared model temps =
                                                         [ td [] [ strong [] [ text row.device.name ], small [] [ text (rowLabel shared row) ] ]
                                                         , td [ class "sf-temp-now" ]
                                                             [ span [ testid ("sf-temp-value-" ++ row.key) ] [ text (toFixed 1 row.value ++ " °C") ]
+                                                            , span [ class "sf-temp-bar", attribute "aria-hidden" "true" ] [ i [ style "width" (num (M.tempBarWidth row) ++ "%") ] [] ]
                                                             , small []
                                                                 [ text
                                                                     (if row.stale then
@@ -894,6 +1060,83 @@ tempTable shared model temps =
                         )
                )
         )
+
+
+type alias Tile =
+    { key : String
+    , title : String
+    , level : Level
+    , icon : Html Msg
+    , value : String
+    , sub : String
+    }
+
+
+{-| One tile each for gas, smoke and temperatures: the worst detector's status, the hottest reading.
+-}
+tiles : Shared -> Derived -> List Tile
+tiles shared d =
+    let
+        t =
+            Shared.t shared
+
+        tv =
+            Shared.tv shared
+
+        detectors n =
+            tv "safety.tile.detectors" [ ( "n", String.fromInt n ) ]
+
+        worstGas =
+            M.worst .level d.gas
+
+        worstSmoke =
+            M.worst .level d.smoke
+
+        hot =
+            List.length d.sum.hot
+    in
+    [ { key = "gas"
+      , title = t "safety.tile.gas"
+      , level = worstGas |> Maybe.map .level |> Maybe.withDefault Unknown
+      , icon = gasIcon
+      , value = worstGas |> Maybe.map (gasStatus shared) |> Maybe.withDefault (t "safety.tile.none")
+      , sub = detectors (List.length d.gas)
+      }
+    , { key = "smoke"
+      , title = t "safety.tile.smoke"
+      , level = worstSmoke |> Maybe.map .level |> Maybe.withDefault Unknown
+      , icon = smokeIcon
+      , value = worstSmoke |> Maybe.map (smokeStatus shared) |> Maybe.withDefault (t "safety.tile.none")
+      , sub = detectors (List.length d.smoke)
+      }
+    , { key = "temps"
+      , title = t "safety.tile.temps"
+      , level = M.tempLevel d.temps
+      , icon = thermoIcon
+      , value =
+            if hot > 0 then
+                tv "safety.tile.hot" [ ( "n", String.fromInt hot ) ]
+
+            else
+                tv "safety.tile.sensors" [ ( "n", String.fromInt (List.length d.temps) ) ]
+      , sub =
+            M.hottest d.temps
+                |> Maybe.map (\r -> tv "safety.tile.hottest" [ ( "v", toFixed 1 r.value ), ( "where", r.device.name ) ])
+                |> Maybe.withDefault "—"
+      }
+    ]
+
+
+tileView : Tile -> Html Msg
+tileView x =
+    div [ class ("sf-tile sf-" ++ M.levelName x.level), testid ("sf-tile-" ++ x.key), attribute "data-level" (M.levelName x.level) ]
+        [ span [ class "sf-tile-ico" ] [ x.icon ]
+        , div []
+            [ span [ class "sf-tile-title" ] [ text x.title ]
+            , strong [ class "sf-tile-value" ] [ text x.value ]
+            , small [] [ text x.sub ]
+            ]
+        ]
 
 
 view : Shared -> Model -> Html Msg
@@ -930,35 +1173,47 @@ view shared model =
         level =
             M.levelName sum.level
 
-        detectors titleKey sectionTid emptyTid emptyKey noteKey cards =
-            section [ class "sf-section", testid sectionTid ]
-                [ h2 [] [ text (t titleKey) ]
-                , if not shared.devicesLoaded then
+        sectionView key titleKey noteKey body =
+            section [ class "sf-section", testid ("sf-" ++ key ++ "-section") ]
+                [ div [ class "sf-section-head" ] [ h2 [] [ text (t titleKey) ], p [ class "sf-note" ] [ text (t noteKey) ] ]
+                , body
+                ]
+
+        detectors key titleKey emptyKey noteKey cards =
+            sectionView key
+                titleKey
+                noteKey
+                (if not shared.devicesLoaded then
                     p [ class "sf-muted" ] [ text "…" ]
 
-                  else if List.isEmpty cards then
-                    p [ class "sf-muted", testid emptyTid ] [ text (t emptyKey) ]
+                 else if List.isEmpty cards then
+                    p [ class "sf-muted", testid ("sf-" ++ key ++ "-empty") ] [ text (t emptyKey) ]
 
-                  else
-                    div [ class "sf-smoke-grid" ] cards
-                , p [ class "sf-note" ] [ text (t noteKey) ]
-                ]
+                 else
+                    div [ class "sf-card-list" ] cards
+                )
     in
     div [ class "sf-page", testid "safety-page" ]
         [ header [ class "sf-head" ] [ h1 [] [ text (t "safety.title") ], p [] [ text (t "safety.subtitle") ] ]
-        , div
-            [ class ("sf-banner sf-" ++ level)
-            , testid "sf-banner"
-            , attribute "data-level" level
-            , attribute "role"
-                (if sum.level == Alarm then
-                    "alert"
+        , div [ class ("sf-hero sf-" ++ level) ]
+            [ div [ class "sf-hero-main" ]
+                [ heroIcon sum.level
+                , div
+                    [ class "sf-banner"
+                    , testid "sf-banner"
+                    , attribute "data-level" level
+                    , attribute "role"
+                        (if sum.level == Alarm then
+                            "alert"
 
-                 else
-                    "status"
-                )
+                         else
+                            "status"
+                        )
+                    ]
+                    [ text bannerText ]
+                ]
+            , div [ class "sf-tiles" ] (List.map tileView (tiles shared d))
             ]
-            [ text bannerText ]
         , case model.notice of
             Just ( ok, txt ) ->
                 p
@@ -983,15 +1238,17 @@ view shared model =
 
           else
             text ""
-        , detectors "safety.gas.title" "sf-gas-section" "sf-gas-empty" "safety.gas.none" "safety.gas.note" (List.map (gasCard shared model) d.gas)
-        , detectors "safety.smoke.title" "sf-smoke-section" "sf-smoke-empty" "safety.smoke.none" "safety.smoke.note" (List.map (smokeCard shared model) d.smoke)
-        , section [ class "sf-section", testid "sf-temp-section" ]
-            [ h2 [] [ text (t "safety.temp.title") ]
-            , if List.isEmpty d.temps then
+        , div [ class "sf-detectors" ]
+            [ detectors "gas" "safety.gas.title" "safety.gas.none" "safety.gas.note" (List.map (gasCard shared model) d.gas)
+            , detectors "smoke" "safety.smoke.title" "safety.smoke.none" "safety.smoke.note" (List.map (smokeCard shared model) d.smoke)
+            ]
+        , sectionView "temp"
+            "safety.temp.title"
+            "safety.temp.note"
+            (if List.isEmpty d.temps then
                 p [ class "sf-muted", testid "sf-temp-empty" ] [ text (t "safety.temp.none") ]
 
-              else
+             else
                 tempTable shared model d.temps
-            , p [ class "sf-note" ] [ text (t "safety.temp.note") ]
-            ]
+            )
         ]

@@ -156,6 +156,46 @@ suite =
                 , (M.overall [ smoke minute [ ( "smoke_battery", 1 ) ] ] [] []).level
                 ]
                     |> Expect.equal [ Clear, Alarm, Warn ]
+        , test "hero tiles: the worst detector (first among equals) and the temperatures level" <|
+            \_ ->
+                let
+                    gas id values =
+                        M.gasState (readings id (2 * minute) values) now (device id id (Just "rqbj"))
+
+                    a =
+                        gas "a" [ ( "gas_alarm", 0 ), ( "gas_level", 0 ), ( "gas_online", 1 ) ]
+
+                    b =
+                        gas "b" [ ( "gas_level", 3 ) ]
+
+                    c =
+                        gas "c" [ ( "gas_alarm", 1 ), ( "gas_level", 22 ) ]
+
+                    row key level value stale =
+                        { key = key, device = device key key Nothing, metric = "m", unit = Nothing, group = "power", label = "l", value = value, at = now, stale = stale, suggested = 60, rule = Nothing, limit = Nothing, level = level }
+                in
+                Expect.all
+                    [ \_ -> [ a, b, c ] |> M.worst .level |> Maybe.map (.device >> .id) |> Expect.equal (Just "c")
+                    , \_ -> [ a, b, gas "d" [ ( "gas_level", 4 ) ] ] |> M.worst .level |> Maybe.map (.device >> .id) |> Expect.equal (Just "b")
+                    , \_ -> M.worst .level (List.drop 3 [ a, b, c ]) |> Expect.equal Nothing
+                    , \_ -> List.map M.tempLevel [ [], [ row "x" "ok" 30 False ], [ row "x" "ok" 30 False, row "y" "near" 55 False ], [ row "y" "near" 55 False, row "z" "hot" 70 False ] ] |> Expect.equal [ Unknown, Clear, Warn, Alarm ]
+                    , \_ -> M.hottest [ row "x" "ok" 30 False, row "old" "stale" 90 True, row "y" "near" 55 False, row "y2" "near" 55 False ] |> Maybe.map .key |> Expect.equal (Just "y")
+                    , \_ -> M.hottest [ row "old" "stale" 90 True ] |> Expect.equal Nothing
+                    , \_ -> List.map M.tempBarWidth [ row "x" "ok" 30 False, row "y" "hot" 90 False, row "z" "ok" 0 False ] |> Expect.equal [ 50, 100, 2 ]
+                    ]
+                    ()
+        , test "alerts on: only rules that exist and are enabled count" <|
+            \_ ->
+                M.alertsOn [ Just (rule "a" True "{}"), Just (rule "b" False "{}"), Nothing, Just (rule "c" True "{}") ]
+                    |> Expect.equal 2
+        , test "the gas meter: 0–20 % LEL, the tone by level" <|
+            \_ ->
+                let
+                    st values =
+                        M.gasGauge (M.gasState (readings "g" (2 * minute) values) now (device "g" "g" (Just "rqbj")))
+                in
+                [ st [ ( "gas_level", 0 ) ], st [ ( "gas_level", 3 ) ], st [ ( "gas_level", 5 ) ], st [ ( "gas_alarm", 1 ), ( "gas_level", 22 ) ], st [] ]
+                    |> Expect.equal [ ( 0, "" ), ( 15, " is-some" ), ( 25, " is-warn" ), ( 100, " is-alarm" ), ( 0, "" ) ]
         , test "alarm starts: each time the metric goes to 1" <|
             \_ ->
                 M.alarmStarts "smoke_alarm" [ ( 50, 0 ), ( 10, 1 ), ( 20, 1 ), ( 30, 0 ), ( 40, 1 ) ]

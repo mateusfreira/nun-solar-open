@@ -8,6 +8,7 @@ module Pages.Safety.Model exposing
     , SmokeState
     , TempRow
     , alarmStarts
+    , alertsOn
     , buildGasRule
     , buildLimitRule
     , buildSmokeRule
@@ -18,10 +19,13 @@ module Pages.Safety.Model exposing
     , gasRule
     , gasSilentMinutes
     , gasState
+    , gasGauge
     , gasWarnLel
+    , hottest
     , isGasDetector
     , isSmokeDetector
     , levelName
+    , levelRank
     , limitRule
     , overall
     , ruleDecoder
@@ -32,8 +36,11 @@ module Pages.Safety.Model exposing
     , smokeSilentMinutes
     , smokeState
     , tempGroups
+    , tempBarWidth
     , tempKind
+    , tempLevel
     , tempRows
+    , worst
     )
 
 {-| The Safety page (/safety): smoke and gas detectors and every temperature
@@ -824,3 +831,121 @@ fmtAgo ms =
 
     else
         String.fromInt (round (toFloat mins / 60)) ++ " h"
+
+
+
+-- STATUS HERO
+
+
+{-| How bad a level is: alarm 3, warn 2, unknown 1, ok 0.
+-}
+levelRank : Level -> Int
+levelRank l =
+    case l of
+        Alarm ->
+            3
+
+        Warn ->
+            2
+
+        Unknown ->
+            1
+
+        Clear ->
+            0
+
+
+{-| The worst item (the first one among equals): the detector a hero tile shows.
+-}
+worst : (a -> Level) -> List a -> Maybe a
+worst levelOf =
+    List.foldl
+        (\x acc ->
+            case acc of
+                Nothing ->
+                    Just x
+
+                Just a ->
+                    if levelRank (levelOf x) > levelRank (levelOf a) then
+                        Just x
+
+                    else
+                        acc
+        )
+        Nothing
+
+
+{-| The temperatures tile: alarm when one is above its limit, warn when one is near it, unknown with none.
+-}
+tempLevel : List TempRow -> Level
+tempLevel temps =
+    if List.any (\r -> r.level == "hot") temps then
+        Alarm
+
+    else if List.any (\r -> r.level == "near") temps then
+        Warn
+
+    else if List.isEmpty temps then
+        Unknown
+
+    else
+        Clear
+
+
+{-| The hottest fresh reading (the first one among equals).
+-}
+hottest : List TempRow -> Maybe TempRow
+hottest =
+    List.filter (not << .stale)
+        >> List.foldl
+            (\r acc ->
+                case acc of
+                    Just a ->
+                        if r.value > a.value then
+                            Just r
+
+                        else
+                            acc
+
+                    Nothing ->
+                        Just r
+            )
+            Nothing
+
+
+{-| How many of the alerts are on.
+-}
+alertsOn : List (Maybe Rule) -> Int
+alertsOn =
+    List.filter (Maybe.map .enabled >> Maybe.withDefault False) >> List.length
+
+
+{-| The gas meter: (fill % of a 0–20 % LEL bar, tone class) — full above 20 %.
+-}
+gasGauge : GasState -> ( Float, String )
+gasGauge g =
+    let
+        pct =
+            clamp 0 100 (Maybe.withDefault 0 g.gasLevel)
+
+        tone =
+            if g.gasAlarm == Just True then
+                " is-alarm"
+
+            else if pct >= gasWarnLel then
+                " is-warn"
+
+            else if pct > 0 then
+                " is-some"
+
+            else
+                ""
+    in
+    ( min 100 (pct / 20 * 100), tone )
+
+
+{-| Width (%) of a temperature's bar against its limit (or the suggested one), at least 2.
+-}
+tempBarWidth : TempRow -> Float
+tempBarWidth row =
+    max 2 (min 100 (row.value / Maybe.withDefault row.suggested row.limit * 100))

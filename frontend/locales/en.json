@@ -1387,5 +1387,15 @@
   "safety.temp.setAlert": "Set alert",
   "safety.temp.limitLabel": "Alert above",
   "safety.temp.hot": "Above the limit",
-  "safety.temp.old": "Old reading ({ago})"
+  "safety.temp.old": "Old reading ({ago})",
+  "safety.tile.gas": "Gas",
+  "safety.tile.smoke": "Smoke",
+  "safety.tile.temps": "Temperatures",
+  "safety.tile.none": "No detector",
+  "safety.tile.detectors": "{n} detector(s)",
+  "safety.tile.sensors": "{n} watched",
+  "safety.tile.hot": "{n} too hot",
+  "safety.tile.hottest": "Hottest {v} °C · {where}",
+  "safety.alertsOn": "{on} of {n} on",
+  "safety.gas.scale": "alert at {v} %"
 }
