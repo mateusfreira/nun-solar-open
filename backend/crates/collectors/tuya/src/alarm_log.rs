@@ -223,6 +223,8 @@ pub struct AlarmLog {
     /// Newest event stored before this run started: anything up to it is already in the database.
     resume_floor: Option<i64>,
     online_checked_at: Option<i64>,
+    /// `<alarm>_last_alarm_at` metrics given their 0 baseline in this run.
+    baselined: HashSet<&'static str>,
 }
 
 impl AlarmLog {
@@ -235,6 +237,7 @@ impl AlarmLog {
             last_alarm_at: resume.last_alarm_at,
             seen: HashSet::new(),
             online_checked_at: None,
+            baselined: HashSet::new(),
         }
     }
 
@@ -253,6 +256,7 @@ impl AlarmLog {
     /// what was read before it is kept.
     pub async fn poll(&mut self, src: &dyn AlarmSource, tuya_id: &str, now: i64, emit: &mut (dyn FnMut(i64, Vec<Reading>) + Send)) -> anyhow::Result<()> {
         let logs = src.report_logs(tuya_id, self.profile.codes, self.cursor(now), now).await?;
+        self.baseline(now, emit);
         self.store(&logs, now, emit);
         if !self.seeded {
             // Nothing stored yet: also the current status, in case the last report is older than the log window.
@@ -274,6 +278,24 @@ impl AlarmLog {
             }
         }
         Ok(())
+    }
+
+    /// A `change` rule needs a previous value. A detector that never alarmed has no
+    /// `<alarm>_last_alarm_at`, so its very first alarm would go unnoticed: store 0 once for each
+    /// such alarm, and the first real one is a rise from 0.
+    fn baseline(&mut self, now: i64, emit: &mut (dyn FnMut(i64, Vec<Reading>) + Send)) {
+        let missing: Vec<&'static str> = self
+            .profile
+            .alarms
+            .iter()
+            .filter(|a| !self.last_alarm_at.contains_key(a.metric) && !self.baselined.contains(a.last_at_metric))
+            .map(|a| a.last_at_metric)
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        self.baselined.extend(missing.iter().copied());
+        emit(now, missing.into_iter().map(|m| r(m, 0.0, "ms")).collect());
     }
 
     fn store(&mut self, logs: &[ReportLog], now: i64, emit: &mut (dyn FnMut(i64, Vec<Reading>) + Send)) {
@@ -460,7 +482,8 @@ mod tests {
         assert_eq!(metric(&out, "smoke_alarm")[0], &(NOW - 30 * MIN, "smoke_alarm".to_string(), 1.0));
         assert_eq!(metric(&out, "smoke_alarm")[1].0, NOW - 29 * MIN);
         // last_alarm_at moves once, stored at the time it was learned.
-        assert_eq!(metric(&out, "smoke_last_alarm_at"), [&(NOW, "smoke_last_alarm_at".to_string(), (NOW - 30 * MIN) as f64)]);
+        // A 0 baseline first (no alarm stored yet), then the alarm.
+        assert_eq!(metric(&out, "smoke_last_alarm_at"), [&(NOW, "smoke_last_alarm_at".to_string(), 0.0), &(NOW, "smoke_last_alarm_at".to_string(), (NOW - 30 * MIN) as f64)]);
         assert_eq!(*s.status_calls.lock().unwrap(), 1);
         // A smoke detector has no online check.
         assert_eq!(*s.online_calls.lock().unwrap(), 0);
@@ -514,7 +537,7 @@ mod tests {
         let (out, res) = poll(&mut l, &s, NOW + 10 * MIN).await;
         res.unwrap();
         assert_eq!(s.asked.lock().unwrap()[1].0, NOW - 60 * MIN - OVERLAP_MS);
-        assert_eq!(metric(&out, "smoke_last_alarm_at").len(), 1);
+        assert_eq!(metric(&out, "smoke_last_alarm_at").iter().filter(|x| x.2 != 0.0).count(), 1);
     }
 
     #[tokio::test]
@@ -534,8 +557,8 @@ mod tests {
         assert_eq!(metric(&out, "gas_level")[0].2, 22.0);
         assert_eq!(metric(&out, "gas_fault")[0].2, 0.0);
         // One bump per kind of alarm, with the newest alarm's time.
-        assert_eq!(metric(&out, "gas_last_alarm_at"), [&(NOW, "gas_last_alarm_at".to_string(), (NOW - 6 * MIN) as f64)]);
-        assert_eq!(metric(&out, "co_last_alarm_at")[0].2, (NOW - 4 * MIN) as f64);
+        assert_eq!(metric(&out, "gas_last_alarm_at"), [&(NOW, "gas_last_alarm_at".to_string(), 0.0), &(NOW, "gas_last_alarm_at".to_string(), (NOW - 6 * MIN) as f64)]);
+        assert_eq!(metric(&out, "co_last_alarm_at")[1].2, (NOW - 4 * MIN) as f64);
         assert_eq!(metric(&out, "gas_online"), [&(NOW, "gas_online".to_string(), 1.0)]);
         // Within the hour: no online call; after it: one, offline this time.
         poll(&mut l, &s, NOW + 30 * MIN).await.1.unwrap();
@@ -544,6 +567,22 @@ mod tests {
         let (out, _) = poll(&mut l, &s, NOW + 61 * MIN).await;
         assert_eq!(*s.online_calls.lock().unwrap(), 2);
         assert_eq!(metric(&out, "gas_online")[0].2, 0.0);
+    }
+
+    #[tokio::test]
+    async fn a_detector_that_never_alarmed_gets_a_0_baseline_once_so_a_change_rule_sees_its_first_alarm() {
+        let s = Stub::default();
+        let mut l = AlarmLog::new(&GAS_PROFILE, AlarmResume { last_event_at: Some(NOW - 60 * MIN), last_alarm_at: BTreeMap::new() });
+        let (out, _) = poll(&mut l, &s, NOW).await;
+        assert_eq!(metric(&out, "gas_last_alarm_at"), [&(NOW, "gas_last_alarm_at".to_string(), 0.0)]);
+        assert_eq!(metric(&out, "co_last_alarm_at"), [&(NOW, "co_last_alarm_at".to_string(), 0.0)]);
+        let (out, _) = poll(&mut l, &s, NOW + 10 * MIN).await;
+        assert!(metric(&out, "gas_last_alarm_at").is_empty());
+        // With an alarm already stored, no baseline.
+        let known = BTreeMap::from([("gas_alarm".to_string(), NOW - MIN), ("co_alarm".to_string(), NOW - MIN)]);
+        let mut l = AlarmLog::new(&GAS_PROFILE, AlarmResume { last_event_at: Some(NOW - 60 * MIN), last_alarm_at: known });
+        let (out, _) = poll(&mut l, &s, NOW).await;
+        assert!(metric(&out, "gas_last_alarm_at").is_empty() && metric(&out, "co_last_alarm_at").is_empty());
     }
 
     #[test]
