@@ -1387,5 +1387,19 @@
   "safety.temp.setAlert": "Criar alerta",
   "safety.temp.limitLabel": "Alertar acima de",
   "safety.temp.hot": "Acima do limite",
-  "safety.temp.old": "Leitura antiga ({ago})"
+  "safety.temp.old": "Leitura antiga ({ago})",
+  "ac.preset.work": "Trabalho",
+  "ac.preset.sleep": "Dormir",
+  "ac.set": "Definir",
+  "ac.typeLabel": "Temperatura (°C)",
+  "ac.range": "Entre {min} e {max} °C",
+  "ac.all": "Todos os ACs",
+  "ac.allSent": "{n} AC(s) em {v} °C",
+  "ac.allPartial": "{ok} de {n} ACs em {v} °C; os outros não responderam",
+  "ac.editPresets": "Editar atalhos",
+  "ac.presetName": "Nome do atalho",
+  "ac.addPreset": "Adicionar atalho",
+  "ac.removePreset": "Remover atalho",
+  "ac.save": "Salvar",
+  "ac.cancel": "Cancelar"
 }

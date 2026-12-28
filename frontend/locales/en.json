@@ -1387,5 +1387,19 @@
   "safety.temp.setAlert": "Set alert",
   "safety.temp.limitLabel": "Alert above",
   "safety.temp.hot": "Above the limit",
-  "safety.temp.old": "Old reading ({ago})"
+  "safety.temp.old": "Old reading ({ago})",
+  "ac.preset.work": "Work",
+  "ac.preset.sleep": "Sleep",
+  "ac.set": "Set",
+  "ac.typeLabel": "Temperature (°C)",
+  "ac.range": "Between {min} and {max} °C",
+  "ac.all": "All ACs",
+  "ac.allSent": "{n} AC(s) set to {v} °C",
+  "ac.allPartial": "{ok} of {n} ACs set to {v} °C; the others did not answer",
+  "ac.editPresets": "Edit presets",
+  "ac.presetName": "Preset name",
+  "ac.addPreset": "Add preset",
+  "ac.removePreset": "Remove preset",
+  "ac.save": "Save",
+  "ac.cancel": "Cancel"
 }
