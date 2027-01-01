@@ -326,16 +326,17 @@ async fn rule_loop(weak: Weak<App>) {
         None => return,
     };
     let mut previous: Option<Latest> = None;
+    let mut pending = rules::PendingRetries::default();
     loop {
         tokio::time::sleep(Duration::from_millis(interval)).await;
         let Some(app) = weak.upgrade() else { return };
-        if let Err(e) = rule_tick(&app, &mut previous).await {
+        if let Err(e) = rule_tick(&app, &mut previous, &mut pending).await {
             tracing::error!("rule evaluation error: {e:#}");
         }
     }
 }
 
-async fn rule_tick(app: &Arc<App>, previous: &mut Option<Latest>) -> anyhow::Result<()> {
+async fn rule_tick(app: &Arc<App>, previous: &mut Option<Latest>, pending: &mut rules::PendingRetries) -> anyhow::Result<()> {
     let latest = to_latest(&app.store.latest_all(None)?);
     let prev = previous.replace(latest.clone());
     let rules_on: Vec<_> = app.store.rules()?.into_iter().filter(|r| r.enabled).collect();
@@ -381,12 +382,21 @@ async fn rule_tick(app: &Arc<App>, previous: &mut Option<Latest>) -> anyhow::Res
             }
             true
         };
+        // A retry of the same firing (within its cooldown) skips the steps already done.
+        let skip = pending.skip_for(rule, now);
         let run = rules::run_rule_actions(
             rule,
             &executor,
-            rules::RunOptions { is_conflicted: Some(&is_conflicted), emit: Some(&emit), now, context },
+            rules::RunOptions {
+                is_conflicted: Some(&is_conflicted),
+                emit: Some(&emit),
+                now,
+                context,
+                skip_steps: skip.as_ref(),
+            },
         )
         .await;
+        pending.record(rule, now, skip.as_ref(), &run);
         if run.any_failed {
             let retry = rule.retry_after_ms.unwrap_or(rules::DEFAULT_RETRY_AFTER_MS);
             if retry < rule.cooldown_ms {

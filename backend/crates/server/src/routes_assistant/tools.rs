@@ -1149,7 +1149,7 @@ async fn rules_tool(deps: &ToolDeps, args: &Map<String, Value>, opts: &ToolOpts,
             let executor = deps.app.executor();
             let emit_app = deps.app.clone();
             let emit = move |e: EventLog| emit_app.emit_event(e);
-            let run = rules::run_rule_actions(&rule, &executor, rules::RunOptions { is_conflicted: None, emit: Some(&emit), now: now_ms(), context }).await;
+            let run = rules::run_rule_actions(&rule, &executor, rules::RunOptions { is_conflicted: None, emit: Some(&emit), now: now_ms(), context, skip_steps: None }).await;
             deps.audit(format!("Assistant triggered rule: {}", rule.name), json!({"ruleId": rule.id, "userId": origin()}), !run.any_failed);
             let results: Vec<Value> = run
                 .results

@@ -372,6 +372,42 @@ pub struct RunOptions<'a> {
     pub emit: Option<&'a (dyn Fn(EventLog) + Sync)>,
     pub now: i64,
     pub context: Option<RuleContext>,
+    /// Retry run: indexes of rule.actions already done in this firing — not run again.
+    pub skip_steps: Option<&'a HashSet<usize>>,
+}
+
+/// Outcomes that mean "this step is done": a retry of the same firing skips it.
+const DONE_OUTCOMES: [&str; 3] = ["executed", "skipped", "skipped-notification"];
+
+/// Firings that had a failed step, waiting for their retry: when each fired and
+/// which steps already went through. The retry runs only the rest, so a message
+/// or command that worked is not repeated every few minutes. In memory: after a
+/// restart the next firing runs every step again.
+#[derive(Default)]
+pub struct PendingRetries(HashMap<String, (i64, HashSet<usize>)>);
+
+impl PendingRetries {
+    /// The steps to skip when `rule` fires at `now`: only for a retry of a firing
+    /// still inside its cooldown; a new firing runs everything.
+    pub fn skip_for(&self, rule: &Rule, now: i64) -> Option<HashSet<usize>> {
+        self.0.get(&rule.id).filter(|(fired, _)| now - fired < rule.cooldown_ms).map(|(_, done)| done.clone())
+    }
+
+    /// Remember the run: a failed one keeps its done steps for the retry, a clean one is forgotten.
+    pub fn record(&mut self, rule: &Rule, now: i64, skipped: Option<&HashSet<usize>>, run: &RunResult) {
+        if !run.any_failed {
+            self.0.remove(&rule.id);
+            return;
+        }
+        let fired = skipped.and_then(|_| self.0.get(&rule.id).map(|(f, _)| *f)).unwrap_or(now);
+        let mut done = skipped.cloned().unwrap_or_default();
+        for r in &run.results {
+            if r.index >= 0 && DONE_OUTCOMES.contains(&r.outcome.as_str()) {
+                done.insert(r.index as usize);
+            }
+        }
+        self.0.insert(rule.id.clone(), (fired, done));
+    }
 }
 
 const NOTIFICATION_TYPES: [&str; 3] = ["telegram_message", "webhook", "log_event"];
@@ -431,7 +467,8 @@ impl Runner<'_> {
 /// Runs a rule's steps with its failure policy:
 /// * a failed step runs its own `onFailure` fallbacks, then `stop` (default) halts the rest;
 /// * if any step failed the rule-level `onFailure` steps run once at the end;
-/// * a notification after a device step that was skipped (already in state) is not sent.
+/// * a notification after a device step that was skipped (already in state) is not sent;
+/// * a retry (`skip_steps`) does not repeat the steps that already went through.
 pub async fn run_rule_actions(rule: &Rule, executor: &dyn Executor, opts: RunOptions<'_>) -> RunResult {
     let runner = Runner { rule, executor, opts: &opts };
     let stop_policy = rule.on_failure_policy.as_deref() != Some("continue");
@@ -442,6 +479,14 @@ pub async fn run_rule_actions(rule: &Rule, executor: &dyn Executor, opts: RunOpt
     for (i, action) in actions.iter().enumerate() {
         let step_no = i + 1;
         let t = s(action, "type").unwrap_or("").to_string();
+        if opts.skip_steps.map_or(false, |k| k.contains(&i)) {
+            runner.emit(
+                event_type::ACTION_EXECUTED,
+                format!("Rule \"{}\" retry: step {step_no} ({t}) already done, not repeated", rule.name),
+                json!({"ruleId": rule.id, "action": action, "result": "already-done", "step": step_no}),
+            );
+            continue;
+        }
         if opts.is_conflicted.map_or(false, |f| f(action)) {
             out.results.push(StepResult { index: i as i64, kind: t, outcome: "conflict-skipped".into(), error: None, fallback: false });
             continue;
@@ -679,6 +724,50 @@ mod tests {
         let out = run_rule_actions(&r, &ex, RunOptions::default()).await;
         assert_eq!(out.results[1].outcome, "skipped-notification");
         assert_eq!(*ex.log.lock().unwrap(), vec!["tuya_set_state"]);
+    }
+
+    #[tokio::test]
+    async fn retry_runs_only_the_steps_that_failed() {
+        let ex = Fake { fail: ["webhook".to_string()].into(), log: Mutex::new(vec![]) };
+        let mut r = rule(json!([{"type":"telegram_message"},{"type":"webhook"},{"type":"log_event"}]), None, None);
+        r.cooldown_ms = 3_600_000;
+        let mut pending = PendingRetries::default();
+        let events = Mutex::new(vec![]);
+        let emit = |e: EventLog| events.lock().unwrap().push(e.message);
+
+        // first firing: the message goes out, the webhook fails, the last step is stopped
+        let skip = pending.skip_for(&r, 1_000);
+        assert!(skip.is_none());
+        let run = run_rule_actions(&r, &ex, RunOptions { emit: Some(&emit), now: 1_000, ..Default::default() }).await;
+        pending.record(&r, 1_000, skip.as_ref(), &run);
+        assert_eq!(*ex.log.lock().unwrap(), vec!["telegram_message", "webhook"]);
+
+        // retry 5 min later: the message is NOT sent again
+        let skip = pending.skip_for(&r, 301_000);
+        let run = run_rule_actions(&r, &ex, RunOptions { emit: Some(&emit), now: 301_000, skip_steps: skip.as_ref(), ..Default::default() }).await;
+        pending.record(&r, 301_000, skip.as_ref(), &run);
+        assert_eq!(*ex.log.lock().unwrap(), vec!["telegram_message", "webhook", "webhook"]);
+        assert!(events.lock().unwrap().iter().any(|m| m.contains("retry: step 1 (telegram_message) already done, not repeated")));
+
+        // the webhook works now: it and the stopped step run, the message still not repeated
+        let ex2 = Fake { fail: HashSet::new(), log: Mutex::new(vec![]) };
+        let skip = pending.skip_for(&r, 601_000);
+        let run = run_rule_actions(&r, &ex2, RunOptions { now: 601_000, skip_steps: skip.as_ref(), ..Default::default() }).await;
+        pending.record(&r, 601_000, skip.as_ref(), &run);
+        assert_eq!(*ex2.log.lock().unwrap(), vec!["webhook", "log_event"]);
+        assert!(pending.skip_for(&r, 601_001).is_none()); // clean run → forgotten
+    }
+
+    #[tokio::test]
+    async fn a_new_firing_after_the_cooldown_runs_every_step() {
+        let ex = Fake { fail: ["webhook".to_string()].into(), log: Mutex::new(vec![]) };
+        let mut r = rule(json!([{"type":"telegram_message"},{"type":"webhook"}]), None, None);
+        r.cooldown_ms = 3_600_000;
+        let mut pending = PendingRetries::default();
+        let run = run_rule_actions(&r, &ex, RunOptions { now: 0, ..Default::default() }).await;
+        pending.record(&r, 0, None, &run);
+        assert!(pending.skip_for(&r, 60_000).is_some());
+        assert!(pending.skip_for(&r, 3_600_000).is_none());
     }
 
     #[test]
