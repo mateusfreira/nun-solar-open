@@ -565,6 +565,14 @@ fn is_internal(k: &str) -> bool {
     matches!(k, "telegram_update_offset" | "telegram_recent_chats" | "cast_devices" | "tv_base_url" | "cast_scan_subnets")
 }
 
+/// Page-only preferences: no collector reads them, so saving them alone does not restart the collectors.
+const UI_ONLY_KEYS: &[&str] = &["ac_presets"];
+
+/// Whether saving these keys must restart the collectors (new credentials / intervals).
+fn restarts_collectors<'a>(mut keys: impl Iterator<Item = &'a String>) -> bool {
+    keys.any(|k| !UI_ONLY_KEYS.contains(&k.as_str()))
+}
+
 fn visible(all: BTreeMap<String, String>) -> Value {
     Value::Object(all.into_iter().filter(|(k, _)| !is_internal(k)).map(|(k, v)| (k, Value::String(v))).collect())
 }
@@ -582,7 +590,7 @@ async fn put_settings(Extension(app): Ext, Json(body): Json<Value>) -> R {
         .collect();
     app.store.set_settings(&cleaned)?;
     // Collectors pick up new credentials / intervals.
-    if !app.is_demo() {
+    if !app.is_demo() && restarts_collectors(cleaned.keys()) {
         app.collectors.stop_all();
         app.start_all_collectors();
     }
@@ -817,6 +825,28 @@ mod tests {
         let mut edited = dev("intelbras_camera", json!({"type":"onvif","host":"h2","hasPassword":true,"password":""}));
         keep_stored_secrets(&mut edited, Some(&stored));
         assert_eq!(edited.connection_info, json!({"type":"onvif","host":"h2","password":"pw"}));
+    }
+
+    #[test]
+    fn ac_presets_alone_do_not_restart_the_collectors() {
+        let keys = |ks: &[&str]| ks.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+        assert!(!restarts_collectors(keys(&["ac_presets"]).iter()));
+        assert!(restarts_collectors(keys(&["ac_presets", "electricity_price"]).iter()));
+        assert!(restarts_collectors(keys(&["tuya_access_id"]).iter()));
+    }
+
+    #[tokio::test]
+    async fn ac_presets_are_saved_and_read_back() {
+        let mut cfg = crate::config::Config::default();
+        cfg.nundb.url = "ws://127.0.0.1:9".into();
+        cfg.server.rule_eval_interval_ms = 3_600_000;
+        let live = nunsolar_live::Publisher::start(cfg.nundb.clone());
+        let app = crate::app::App::start(cfg, nunsolar_store::Store::open_in_memory().unwrap(), live, None);
+        let raw = r#"[{"name":"Work","temp":22},{"name":"Sleep","temp":16}]"#;
+        let Json(saved) = put_settings(Extension(app.clone()), Json(json!({ "ac_presets": raw }))).await.ok().unwrap();
+        assert_eq!(saved["ac_presets"], json!(raw));
+        let Json(read) = get_settings(Extension(app)).await.ok().unwrap();
+        assert_eq!(read["ac_presets"], json!(raw));
     }
 
     #[test]

@@ -1,0 +1,36 @@
+/* AC temperature picker: presets + typed value (Central climate gadget, House View). */
+.ac-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.ac-presets { display: flex; gap: 6px; flex-wrap: wrap; }
+.ac-preset {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border, rgba(127, 147, 176, 0.3));
+  background: var(--bg-secondary, rgba(127, 147, 176, 0.08)); color: inherit; font: inherit; font-size: 0.88rem;
+}
+.ac-preset b { font-variant-numeric: tabular-nums; }
+.ac-preset:hover:not(:disabled) { border-color: #38bdf8; }
+.ac-preset.is-on { border-color: #38bdf8; background: color-mix(in srgb, #38bdf8 20%, transparent); }
+.ac-preset:disabled { opacity: 0.5; cursor: default; }
+.ac-type { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ac-type input, .ac-editor input {
+  width: 72px; padding: 6px 8px; border-radius: 8px; font: inherit;
+  border: 1px solid var(--border, rgba(127, 147, 176, 0.3)); background: var(--bg-card, transparent); color: inherit;
+}
+.ac-editor input:not([type="number"]) { width: auto; flex: 1; min-width: 0; }
+.ac-type input[aria-invalid="true"], .ac-editor input[aria-invalid="true"] { border-color: #ef6a5f; }
+.ac-unit { color: var(--text-secondary, #7f93b0); font-size: 0.85rem; }
+.ac-set {
+  padding: 6px 14px; border-radius: 8px; border: none; cursor: pointer; font: inherit; font-weight: 600;
+  background: #38bdf8; color: #0b1220;
+}
+.ac-set:disabled { opacity: 0.4; cursor: default; }
+.ac-bad { color: #ef6a5f; font-size: 0.78rem; }
+.ac-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ac-link { background: none; border: none; color: var(--text-secondary, #7f93b0); text-decoration: underline; cursor: pointer; font: inherit; padding: 2px 4px; }
+.ac-x { background: none; border: none; color: var(--text-secondary, #7f93b0); font-size: 1.1rem; cursor: pointer; padding: 0 6px; }
+.ac-editor { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; border: 1px solid var(--border, rgba(127, 147, 176, 0.3)); margin-top: 8px; }
+.ac-editor-row { display: flex; align-items: center; gap: 6px; }
+.ac-editor-actions { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.ac-all { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 10px; }
+.ac-all-label { font-size: 0.78rem; color: var(--text-secondary, #7f93b0); text-transform: uppercase; letter-spacing: 0.05em; }
+.ac-all-note { font-size: 0.8rem; color: var(--text-secondary, #7f93b0); }

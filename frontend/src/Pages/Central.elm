@@ -9,13 +9,14 @@ components/central/CentralDashboard.tsx and friends).
 import Api exposing (Device)
 import Browser.Events
 import Dict exposing (Dict)
-import Html exposing (Html, aside, button, div, h1, header, section, span, text)
-import Html.Attributes exposing (attribute, class, disabled, style, title)
-import Html.Events exposing (onClick, preventDefaultOn)
+import Html exposing (Html, aside, b, button, div, form, h1, header, input, label, section, small, span, text)
+import Html.Attributes exposing (attribute, class, disabled, placeholder, step, style, title, type_, value)
+import Html.Events exposing (onClick, onInput, onSubmit, preventDefaultOn)
 import Html.Keyed as Keyed
 import Http
 import Json.Decode as D
 import Json.Encode as E
+import Pages.Central.AcPresets as AcPresets exposing (Preset)
 import Pages.Central.Derive as Derive exposing (Snapshot, acModes)
 import Pages.Central.Layout as Layout
 import Pages.Central.PropertyMap as PropertyMap
@@ -48,6 +49,10 @@ noOvr =
     { on = Nothing, setTemp = Nothing, mode = Nothing }
 
 
+type alias PresetRow =
+    { name : String, temp : String }
+
+
 type alias Model =
     { order : List String
     , dragging : Maybe String
@@ -60,6 +65,13 @@ type alias Model =
     , climateOvr : Dict String ClimateOvr
     , climateBusy : Dict String Bool
     , climateError : Dict String String
+    , acPresetsRaw : Maybe String
+    , acDrafts : Dict String String
+    , acEditor : Maybe (List PresetRow)
+    , acEditorBusy : Bool
+    , acEditorError : String
+    , acAll : Maybe { temp : Int, total : Int, ok : List String, done : Int }
+    , acAllNote : String
     , carOvr : Dict String Bool
     , carBusy : Dict String Bool
     , carError : Dict String String
@@ -89,6 +101,13 @@ init shared =
       , climateOvr = Dict.empty
       , climateBusy = Dict.empty
       , climateError = Dict.empty
+      , acPresetsRaw = Nothing
+      , acDrafts = Dict.empty
+      , acEditor = Nothing
+      , acEditorBusy = False
+      , acEditorError = ""
+      , acAll = Nothing
+      , acAllNote = ""
       , carOvr = Dict.empty
       , carBusy = Dict.empty
       , carError = Dict.empty
@@ -101,6 +120,7 @@ init shared =
       }
     , Cmd.batch
         [ loadWeather
+        , Api.getJson "/api/settings" (D.maybe (D.field AcPresets.settingsKey D.string)) AcPresetsLoaded
         , case stored of
             Just _ ->
                 Cmd.none
@@ -165,6 +185,18 @@ type Msg
     | ControlDone String Bool (Result Http.Error ())
     | ClimateSend String String E.Value ClimateOvr
     | ClimateDone String ClimateOvr (Result Http.Error ())
+    | AcPresetsLoaded (Result Http.Error (Maybe String))
+    | AcDraft String String
+    | AcSubmit String
+    | AcAll Int
+    | AcAllDone String (Result Http.Error ())
+    | AcEditToggle
+    | AcRowName Int String
+    | AcRowTemp Int String
+    | AcRowRemove Int
+    | AcRowAdd
+    | AcEditorSave
+    | AcEditorSaved String (Result Http.Error ())
     | CarAction String String
     | CarDone String String (Result Http.Error ())
     | DrawerCar String
@@ -290,6 +322,130 @@ update shared msg model =
             , command id [ ( code, value ) ] (ClimateDone id optimistic)
             , []
             )
+
+        AcPresetsLoaded res ->
+            ( { model | acPresetsRaw = res |> Result.toMaybe |> Maybe.andThen identity }, Cmd.none, [] )
+
+        AcDraft id v ->
+            ( { model | acDrafts = Dict.insert id v model.acDrafts }, Cmd.none, [] )
+
+        AcSubmit id ->
+            case Dict.get id model.acDrafts |> Maybe.andThen AcPresets.parseTemp of
+                Just c ->
+                    if Dict.member id model.climateBusy then
+                        ( model, Cmd.none, [] )
+
+                    else
+                        update shared (ClimateSend id "temp" (E.int c) { noOvr | setTemp = Just (toFloat c) }) { model | acDrafts = Dict.remove id model.acDrafts }
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        AcAll temp ->
+            case reachableAcs shared of
+                [] ->
+                    ( model, Cmd.none, [] )
+
+                acs ->
+                    ( { model | acAll = Just { temp = temp, total = List.length acs, ok = [], done = 0 }, acAllNote = "" }
+                    , Cmd.batch (List.map (\d -> command d.id [ ( "temp", E.int temp ) ] (AcAllDone d.id)) acs)
+                    , []
+                    )
+
+        AcAllDone id res ->
+            case model.acAll of
+                Just run ->
+                    let
+                        next =
+                            { run
+                                | done = run.done + 1
+                                , ok =
+                                    if res == Ok () then
+                                        id :: run.ok
+
+                                    else
+                                        run.ok
+                            }
+                    in
+                    if next.done < next.total then
+                        ( { model | acAll = Just next }, Cmd.none, [] )
+
+                    else
+                        let
+                            n =
+                                List.length next.ok
+
+                            v =
+                                String.fromInt next.temp
+
+                            setT i =
+                                Dict.update i (\o -> Just { noOvr | on = Maybe.andThen .on o, mode = Maybe.andThen .mode o, setTemp = Just (toFloat next.temp) })
+                        in
+                        ( { model
+                            | acAll = Nothing
+                            , climateOvr = List.foldl setT model.climateOvr next.ok
+                            , acAllNote =
+                                if n == next.total then
+                                    Shared.tv shared "ac.allSent" [ ( "n", String.fromInt n ), ( "v", v ) ]
+
+                                else
+                                    Shared.tv shared "ac.allPartial" [ ( "ok", String.fromInt n ), ( "n", String.fromInt next.total ), ( "v", v ) ]
+                          }
+                        , Cmd.none
+                        , []
+                        )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        AcEditToggle ->
+            case model.acEditor of
+                Just _ ->
+                    ( { model | acEditor = Nothing, acEditorError = "" }, Cmd.none, [] )
+
+                Nothing ->
+                    ( { model | acEditor = Just (acPresets shared model |> List.map (\p -> { name = p.name, temp = String.fromInt p.temp })), acEditorError = "" }, Cmd.none, [] )
+
+        AcRowName i v ->
+            ( { model | acEditor = Maybe.map (List.indexedMap (setRow i (\r -> { r | name = v }))) model.acEditor }, Cmd.none, [] )
+
+        AcRowTemp i v ->
+            ( { model | acEditor = Maybe.map (List.indexedMap (setRow i (\r -> { r | temp = v }))) model.acEditor }, Cmd.none, [] )
+
+        AcRowRemove i ->
+            ( { model | acEditor = Maybe.map (\rs -> List.take i rs ++ List.drop (i + 1) rs) model.acEditor }, Cmd.none, [] )
+
+        AcRowAdd ->
+            ( { model | acEditor = Maybe.map (\rs -> rs ++ [ { name = "", temp = "24" } ]) model.acEditor }, Cmd.none, [] )
+
+        AcEditorSave ->
+            case model.acEditor of
+                Just rows ->
+                    if AcPresets.isEditorValid rows && not model.acEditorBusy then
+                        let
+                            raw =
+                                rows
+                                    |> List.filterMap (\r -> AcPresets.parseTemp r.temp |> Maybe.map (\t -> { name = r.name, temp = t }))
+                                    |> AcPresets.encodePresets
+                        in
+                        ( { model | acEditorBusy = True, acEditorError = "" }
+                        , Api.sendJson "PUT" "/api/settings" (E.object [ ( AcPresets.settingsKey, E.string raw ) ]) (D.succeed ()) (AcEditorSaved raw)
+                        , []
+                        )
+
+                    else
+                        ( model, Cmd.none, [] )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        AcEditorSaved raw res ->
+            case res of
+                Ok _ ->
+                    ( { model | acEditorBusy = False, acEditor = Nothing, acPresetsRaw = Just raw }, Cmd.none, [] )
+
+                Err e ->
+                    ( { model | acEditorBusy = False, acEditorError = errText e }, Cmd.none, [] )
 
         ClimateDone id optimistic res ->
             case res of
@@ -1002,12 +1158,212 @@ climateGadget shared model =
                 , div [ class "central-hint" ] [ text "Power · temperature · mode" ]
                 ]
             , div [ class "central-panel-pad" ]
-                [ div [ style "display" "flex", style "flex-direction" "column", style "gap" "14px" ] (List.map (climateRow model) items) ]
+                [ acAllRow shared model
+                , acEditorView shared model
+                , div [ style "display" "flex", style "flex-direction" "column", style "gap" "14px" ] (List.map (climateRow shared model) items)
+                ]
             ]
 
 
-climateRow : Model -> Derive.ClimateDevice -> Html Msg
-climateRow model d =
+{-| The AC presets: stored ones, else Work 22 / Sleep 16 in the page's language.
+-}
+acPresets : Shared -> Model -> List Preset
+acPresets shared model =
+    AcPresets.parsePresets model.acPresetsRaw
+        [ { name = Shared.t shared "ac.preset.work", temp = 22 }
+        , { name = Shared.t shared "ac.preset.sleep", temp = 16 }
+        ]
+
+
+reachableAcs : Shared -> List Derive.ClimateDevice
+reachableAcs shared =
+    Derive.findClimateDevices shared.devices shared.readings |> List.filter (\d -> d.reachable && not d.offline)
+
+
+presetButton : String -> Bool -> Bool -> Msg -> Preset -> Html Msg
+presetButton tid on isDisabled msg p =
+    button
+        [ type_ "button"
+        , class
+            ("ac-preset"
+                ++ (if on then
+                        " is-on"
+
+                    else
+                        ""
+                   )
+            )
+        , testid tid
+        , disabled isDisabled
+        , onClick msg
+        , attribute "aria-pressed"
+            (if on then
+                "true"
+
+             else
+                "false"
+            )
+        ]
+        [ span [] [ text p.name ], b [] [ text (String.fromInt p.temp ++ "°") ] ]
+
+
+{-| "All ACs": one tap sets every reachable AC to a preset; and the presets editor link.
+-}
+acAllRow : Shared -> Model -> Html Msg
+acAllRow shared model =
+    let
+        reachable =
+            reachableAcs shared
+    in
+    div [ class "ac-all", testid "climate-all" ]
+        ((if List.length reachable > 1 then
+            span [ class "ac-all-label" ] [ text (Shared.t shared "ac.all") ]
+                :: List.indexedMap
+                    (\i p ->
+                        button [ type_ "button", class "ac-preset", testid ("climate-all-preset-" ++ String.fromInt i), onClick (AcAll p.temp) ]
+                            [ span [] [ text p.name ], b [] [ text (String.fromInt p.temp ++ "°") ] ]
+                    )
+                    (acPresets shared model)
+
+          else
+            []
+         )
+            ++ [ span [ style "flex" "1" ] []
+               , button [ type_ "button", class "ac-link", onClick AcEditToggle, testid "climate-edit-presets" ] [ text (Shared.t shared "ac.editPresets") ]
+               ]
+            ++ (if model.acAllNote /= "" then
+                    [ span [ class "ac-all-note", attribute "role" "status", testid "climate-all-note", style "flex-basis" "100%" ] [ text model.acAllNote ] ]
+
+                else
+                    []
+               )
+        )
+
+
+{-| Edit the shared presets: name + temperature rows.
+-}
+acEditorView : Shared -> Model -> Html Msg
+acEditorView shared model =
+    case model.acEditor of
+        Nothing ->
+            text ""
+
+        Just rows ->
+            let
+                row i r =
+                    let
+                        si =
+                            String.fromInt i
+                    in
+                    div [ class "ac-editor-row" ]
+                        [ input [ attribute "aria-label" (Shared.t shared "ac.presetName"), value r.name, onInput (AcRowName i), testid ("ac-preset-name-" ++ si) ] []
+                        , input
+                            [ attribute "aria-label" (Shared.t shared "ac.typeLabel")
+                            , type_ "number"
+                            , Html.Attributes.min (String.fromInt AcPresets.tempMin)
+                            , Html.Attributes.max (String.fromInt AcPresets.tempMax)
+                            , value r.temp
+                            , onInput (AcRowTemp i)
+                            , testid ("ac-preset-temp-" ++ si)
+                            , attribute "aria-invalid" (boolAttr (AcPresets.parseTemp r.temp == Nothing))
+                            ]
+                            []
+                        , span [ class "ac-unit" ] [ text "°C" ]
+                        , button [ type_ "button", class "ac-x", attribute "aria-label" (Shared.t shared "ac.removePreset"), onClick (AcRowRemove i), testid ("ac-preset-remove-" ++ si) ] [ text "×" ]
+                        ]
+            in
+            div [ class "ac-editor", testid "ac-presets-editor" ]
+                (List.indexedMap row rows
+                    ++ [ div [ class "ac-editor-actions" ]
+                            [ button [ type_ "button", class "ac-link", onClick AcRowAdd, testid "ac-preset-add" ] [ text ("+ " ++ Shared.t shared "ac.addPreset") ]
+                            , span [ style "flex" "1" ] []
+                            , button [ type_ "button", class "ac-link", onClick AcEditToggle ] [ text (Shared.t shared "ac.cancel") ]
+                            , button [ type_ "button", class "ac-set", disabled (not (AcPresets.isEditorValid rows) || model.acEditorBusy), onClick AcEditorSave, testid "ac-preset-save" ] [ text (Shared.t shared "ac.save") ]
+                            ]
+                       ]
+                    ++ (if model.acEditorError /= "" then
+                            [ small [ class "ac-bad", attribute "role" "alert" ] [ text model.acEditorError ] ]
+
+                        else
+                            []
+                       )
+                )
+
+
+setRow : Int -> (PresetRow -> PresetRow) -> Int -> PresetRow -> PresetRow
+setRow i f j r =
+    if j == i then
+        f r
+
+    else
+        r
+
+
+boolAttr : Bool -> String
+boolAttr v =
+    if v then
+        "true"
+
+    else
+        "false"
+
+
+{-| Preset buttons + a typed value: one command to reach any temperature.
+-}
+acTempPicker : Shared -> Model -> String -> Float -> Bool -> (Float -> Msg) -> Html Msg
+acTempPicker shared model id current isDisabled setTo =
+    let
+        tid =
+            "climate-" ++ id
+
+        draft =
+            Dict.get id model.acDrafts |> Maybe.withDefault ""
+
+        typed =
+            AcPresets.parseTemp draft
+
+        bad =
+            draft /= "" && typed == Nothing
+    in
+    div [ class "ac-picker", testid (tid ++ "-picker") ]
+        [ div [ class "ac-presets" ]
+            (acPresets shared model
+                |> List.indexedMap
+                    (\i p -> presetButton (tid ++ "-preset-" ++ String.fromInt i) (current == toFloat p.temp) isDisabled (setTo (toFloat p.temp)) p)
+            )
+        , form [ class "ac-type", onSubmit (AcSubmit id) ]
+            ([ label []
+                [ span [ class "ac-sr" ] [ text (Shared.t shared "ac.typeLabel") ]
+                , input
+                    [ type_ "number"
+                    , attribute "inputmode" "numeric"
+                    , Html.Attributes.min (String.fromInt AcPresets.tempMin)
+                    , Html.Attributes.max (String.fromInt AcPresets.tempMax)
+                    , step "1"
+                    , placeholder (jsNum current)
+                    , value draft
+                    , disabled isDisabled
+                    , onInput (AcDraft id)
+                    , testid (tid ++ "-input")
+                    , attribute "aria-invalid" (boolAttr bad)
+                    ]
+                    []
+                ]
+             , span [ class "ac-unit" ] [ text "°C" ]
+             , button [ type_ "submit", class "ac-set", disabled (isDisabled || typed == Nothing), testid (tid ++ "-set") ] [ text (Shared.t shared "ac.set") ]
+             ]
+                ++ (if bad then
+                        [ small [ class "ac-bad" ] [ text (Shared.tv shared "ac.range" [ ( "min", String.fromInt AcPresets.tempMin ), ( "max", String.fromInt AcPresets.tempMax ) ]) ] ]
+
+                    else
+                        []
+                   )
+            )
+        ]
+
+
+climateRow : Shared -> Model -> Derive.ClimateDevice -> Html Msg
+climateRow shared model d =
     let
         o =
             Dict.get d.id model.climateOvr |> Maybe.withDefault noOvr
@@ -1094,6 +1450,7 @@ climateRow model d =
                 ]
             , stepBtn ("climate-temp-up-" ++ d.id) "+" (setTo (setTemp + 1))
             ]
+        , acTempPicker shared model d.id setTemp (busy || d.offline) setTo
         , div [ style "display" "flex", style "gap" "6px", style "margin-top" "10px", style "flex-wrap" "wrap" ]
             (acModes
                 |> List.indexedMap
